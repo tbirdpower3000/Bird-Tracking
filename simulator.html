@@ -26,7 +26,7 @@
 <script>
   // The tracker under test is VR Portal's own engine: from the site, or with ?engine=local from a VR-Portal folder beside
   // this one (to try a change to the engine before it is pushed).
-  document.write('<script src="' + (new URLSearchParams(location.search).get('engine') === 'local' ? '../VR-Portal/v2/vr-engine.js' : 'https://tbirdpower3000.github.io/VR-Portal/v2/vr-engine.js?v=2.96.0') + '"><\/script>');
+  document.write('<script src="' + (new URLSearchParams(location.search).get('engine') === 'local' ? '../VR-Portal/v2/vr-engine.js' : 'https://tbirdpower3000.github.io/VR-Portal/v2/vr-engine.js?v=2.97.0') + '"><\/script>');
 </script>
 <script src="flight.js"></script>
 <script src="models.js"></script>
@@ -176,6 +176,7 @@
       now = clock + t * 1000;
       if (f <= lat + expN) continue;
       // the bird tile's own tracker, each picture, exactly as the home calls it
+      if (B.sky && B.sky.on && now - (B.skyDrawn || -1e9) >= B.every) { B.skyDrawn = now; draw(); } /* (VR Portal 2.97.0 and on: BirdTrack looks at the picture itself, without asking the finder, so the picture is drawn when a look is due) */
       const looks0 = B.looks, seen0 = B.seen, tgt = B.update(now, pic, view);
       if (B.looks !== looks0 && picInfo) { st.looks++; const band = picInfo.px < 4 ? 'under 4 px' : picInfo.px < 8 ? '4 to 8 px' : picInfo.px < 16 ? '8 to 16 px' : picInfo.px < 32 ? '16 to 32 px' : '32 px or more'; const bb = st.byPx[band] || (st.byPx[band] = { looks: 0, found: 0 }); if (picInfo.inPic) bb.looks++;
         (T.list || []).forEach((th) => (st.names[th.name] = (st.names[th.name] || 0) + 1));
