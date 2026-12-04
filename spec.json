@@ -23,10 +23,11 @@
   },
   "holder": { "eyeHeight": 1.6, "reactionS": 0.25, "maxTurnDegS": 120, "tremorDeg": 0.4 },
   "tracker": { "lead": 1, "minScore": 0.5 },
-  "methods": ["recogniser", "speck", "sky"],
+  "methods": ["recogniser", "speck", "motion", "sky"],
   "methodNotes": {
     "recogniser": "the home's Follow: anything (the phone's object recogniser, as it is)",
     "speck": "the home's Follow: drones (the engine's speck finder, VRE.speck, as it is)",
+    "motion": "motion.js: what moved against a sky that did not, the last picture turned by the head's turn first (on trial; best with ?motionacross=108&motionpicq=1)",
     "sky": "the simulator's own sky finder, full-size picture, looking round where the target should be: a yardstick"
   }
 }

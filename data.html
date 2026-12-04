@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Training pictures: birds and drones in the sky</title>
+<style>
+  html, body { margin: 0; background: #0b1018; color: #e9eef5; font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; } .muted { color: #9fb0c6; }
+  #grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } #grid figure { margin: 0; } #grid img { width: 100%; display: block; } #grid figcaption { font-size: 12px; color: #9fb0c6; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 0; background: #ffd88a; color: #111; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Training pictures</h1>
+  <p class="muted">Pictures of the sky as the phone's camera takes them, each with a label for every bird or drone in it, worked out from the shapes themselves. Boxes: red quadcopter, yellow cross-wing drone, blue delta-wing drone, green bird. To write thousands to disk, use <code>node make-data.cjs</code>.</p>
+  <p><button id="more">Show 16 more</button> <span id="status" class="muted">Loading...</span></p>
+  <div id="grid"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="models.js"></script>
+<script src="world.js"></script>
+<script src="dataset.js"></script>
+<script>
+(async function () {
+  'use strict';
+  const spec = await (await fetch('spec.json')).json(), W = 1280, H = 720;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  const scene = new THREE.Scene(), vfov = 2 * Math.atan(Math.tan((spec.phone.across * Math.PI) / 360) * H / W) * 180 / Math.PI, cam = new THREE.PerspectiveCamera(vfov, W / H, 0.05, 3000);
+  const world = BirdWorld.build(THREE, scene, {});
+  const DS = BirdData.maker({ THREE, renderer, scene, cam, world, models: TargetModels, spec });
+  let next = 0; const grid = document.getElementById('grid');
+  const show = (n) => { for (let k = 0; k < n; k++, next++) { const s = DS.sample(next, 1, { draw: true }), f = document.createElement('figure'); f.innerHTML = '<img src="' + s.jpg + '"><figcaption>' + next + ': ' + s.meta.sky + ', ' + (s.meta.things.map((t) => t.id + ' ' + t.px + ' px at ' + Math.round(t.dist) + ' m').join(', ') || 'nothing') + '</figcaption>'; grid.appendChild(f); } };
+  window.__data = { ready: true, sample: (i, seed, o) => DS.sample(i, seed, o), classes: DS.classes, gl: (() => { const c = renderer.getContext(), x = c.getExtension('WEBGL_debug_renderer_info'); return x ? c.getParameter(x.UNMASKED_RENDERER_WEBGL) : c.getParameter(c.RENDERER); })() };
+  document.getElementById('more').onclick = () => show(16);
+  document.getElementById('status').textContent = 'Ready.'; if (!/nogrid/.test(location.search)) show(16);
+})();
+</script>
+</body>
+</html>

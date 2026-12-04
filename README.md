@@ -46,13 +46,18 @@ The phone is an iPhone 15 Pro using its ultra-wide camera, as the VR Portal home
 - `models.js`: the shapes.
 - `spec.json`: the targets, the phone, the wind and the person.
 - `index.html`: the simulator.
+- `motion.js`: a motion finder, on trial beside VR Portal's speck finder (see below).
 - `sim-drone.json` and `summarise.cjs`: running every flight by script and turning the results into tables.
+- `world.js`, `dataset.js`, `data.html` and `make-data.cjs`: training pictures (see below).
 
 Page options:
 
 - `?sky=deep`: a deep blue sky.
 - `?speckw=160`: the drone finder as it was before VR Portal 2.96.0.
 - `?engine=local`: use a VR-Portal folder beside this one.
+- `?noise=4`: camera grain.
+- `?motionacross=108&motionpicq=1`: give the motion finder the lens's true width and the head's turn at the moment the
+  picture was taken (see below).
 
 ## What it has shown so far (December 2026)
 
@@ -66,6 +71,46 @@ These results come from a desktop browser. They show which approach works better
 - The limit is size in the picture. Nothing under about 4 pixels wide is found, and through the ultra-wide lens most
   drones at their usual distances are that small. A narrower lens would make them several times larger. Whether a
   web page can use one is still to be found out on the phone.
+
+## The motion finder
+
+The motion finder compares each picture with the one before it, after turning the earlier picture by the amount the
+head turned in between (the phone's motion sensor knows this). The sky, trees and houses then line up again, and only
+something that really moved stands out. Places where the earlier picture had a sharp edge, such as the tips of trees or
+a roof, are skipped, because they never line up exactly.
+
+Across the same 24 flights (1,896 looks):
+
+| Finder | Right sightings | False sightings | Typical error |
+|---|---|---|---|
+| Speck finder (VR Portal 2.96.0) | 347 | 24 | 2.3 degrees |
+| Motion finder, told the camera is 100 degrees wide and given the head's turn at the moment of looking | 420 | 371 | 15.9 degrees |
+| Motion finder, given the lens's true width (108 degrees) and the head's turn when the picture was taken | 665 | 36 | 1.6 degrees |
+| The same, with camera grain | 642 | 38 | 1.8 degrees |
+
+It finds the small quadcopter nine times as often as the speck finder, and the larger one four times as often. It
+also holds a hovering drone, which the speck finder never finds. It only works well when it knows two things exactly:
+how wide the lens is, and how the head was turned when the picture was taken, which is about 60 ms before the page
+sees it. Both would have to be measured on the phone before it could replace the speck finder.
+
+## Training pictures
+
+`make-data.cjs` draws pictures of the sky as the phone's camera takes them, each with a label for every bird or drone
+in it, in the layout used to train YOLO object detectors:
+
+```
+node make-data.cjs --n 10000 --seed 1 --out D:/bird-tracking-data/dataset
+```
+
+Each picture is a 640 by 640 part of the camera's full-size picture. The labels are exact, worked out from each
+shape's own corners. There are four classes: quadcopter, cross-wing drone, delta-wing drone and bird. The kind,
+colour and size of each target vary, as do its distance (2 to 90 pixels across), where it is in the sky, which way it
+faces and how it leans. A bird's wings can be at any point of the beat. Across pictures, the sky (clear, deep blue,
+overcast, hazy, sunset), the sun, the camera's grain and its focus also vary. About one picture in twelve has nothing
+in it. About one in four has a bird or two as well. `data.html` shows samples with their boxes drawn on.
+
+These pictures are drawn, not photographed. A detector trained only on them may do worse on a real camera's pictures,
+so real pictures taken with the phone should be added to the training set before relying on it.
 
 ## Licence
 
