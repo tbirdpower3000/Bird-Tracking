@@ -17,7 +17,7 @@
 <body>
 <main>
   <h1>Bird and drone tracking simulator <span class="muted" id="ver"></span></h1>
-  <p class="muted">A drone or a bird flies by its physics (<code>drone.js</code>, shapes in <code>models.js</code>); the phone's camera picture is drawn on the graphics card as the camera would take it (its view, size, delay and blur); the bird tile's own recogniser and tracker (<code>VRE.things</code>, <code>VRE.birds</code>) are given those pictures. Green: where the drone really is. Amber: where the tracker says it is. Mint: where it says it will be in a second.</p>
+  <p class="muted">A drone or a bird flies by its physics (<code>flight.js</code>, shapes in <code>models.js</code>); the phone's camera picture is drawn on the graphics card as the camera would take it (its view, size, delay and blur); the bird tile's own recogniser and tracker (<code>VRE.things</code>, <code>VRE.birds</code>) are given those pictures. Green: where the drone really is. Amber: where the tracker says it is. Mint: where it says it will be in a second.</p>
   <p><button id="go">Run every flight</button> <button id="gal">Show the shapes</button> <span id="status" class="muted">Loading the recogniser...</span></p>
   <div id="view"><canvas id="pic" width="1280" height="720"></canvas><canvas id="over" width="1280" height="720"></canvas></div>
   <div id="out"></div>
@@ -28,7 +28,7 @@
   // this one (to try a change to the engine before it is pushed).
   document.write('<script src="' + (new URLSearchParams(location.search).get('engine') === 'local' ? '../VR-Portal/v2/vr-engine.js' : 'https://tbirdpower3000.github.io/VR-Portal/v2/vr-engine.js?v=2.96.0') + '"><\/script>');
 </script>
-<script src="drone.js"></script>
+<script src="flight.js"></script>
 <script src="models.js"></script>
 <script src="motion.js"></script>
 <script src="lead.js"></script>

@@ -1,5 +1,5 @@
-// Drone simulator, part 1: the drone's physics (tests/drone-sim/drone.js). No drawing, no browser: plain sums that
-// run the same in the page and in Node (node tests/drone-sim/drone.test.cjs checks them).
+// Flight physics: no drawing, no browser; plain sums that run the same in the page and in Node (node flight.test.cjs
+// checks them).
 //
 // A quadcopter as a body with one thrust along its own "up". Each step:
 //   1. the flight plan says where the drone should be (and how fast it should be going there);

@@ -8,5 +8,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node drone.test.cjs
+      - run: node flight.test.cjs
       - run: node birdtrack.test.cjs

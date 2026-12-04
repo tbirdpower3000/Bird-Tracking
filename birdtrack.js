@@ -108,7 +108,9 @@
   // ---------- the motion finder, with the lens and delay learnt from the pictures ----------
   function MotionFinder(o) {
     const DARKER = o.darker || 20, FAINT = o.faint || (o.faintSightings === false ? DARKER : 10), EDGE = o.edge || 30, AREA_MAX = o.areaMax || 60, MAX = 12;
-    const LAGS = [], ACROSS = []; for (let l = 0; l <= 150; l += 10) LAGS.push(l); for (let a = 90; a <= 124; a += 2) ACROSS.push(a);
+    // the widths tried: round the starting guess, from 0.7 to 1.3 times it (0.4.1; it was 90 to 124 degrees, which suits an
+    // ultra-wide camera on its side but not a phone's main camera held upright, about 40 degrees across)
+    const LAGS = [], ACROSS = [], A0 = Math.max(20, Math.min(150, o.across || 100)), STEP = Math.max(1, Math.round(A0 / 50)); for (let l = 0; l <= 150; l += 10) LAGS.push(l); for (let a = Math.round(A0 * 0.7); a <= Math.round(A0 * 1.3); a += STEP) ACROSS.push(a);
     const CAL_MIN = 6, score = new Float64Array(LAGS.length * ACROSS.length), cal = { across: o.across, delayMs: o.delayMs || 0, learnt: false, pairs: 0 };
     let prev = null, prevT = 0, mask = null, diff = null, stack = null, sumI = null, W = 0, H = 0;
     const samp = new Int32Array(1500);
@@ -129,7 +131,7 @@
       cal.pairs++; let best = 0; for (let c = 1; c < score.length; c++) if (score[c] < score[best]) best = c;
       if (cal.pairs >= CAL_MIN) { cal.delayMs = LAGS[Math.floor(best / ACROSS.length)]; cal.across = ACROSS[best % ACROSS.length]; cal.learnt = true; }
     }
-    function restore(saved) { if (!saved || !saved.learnt) return; const li = LAGS.indexOf(saved.delayMs), ai = ACROSS.indexOf(saved.across); if (li < 0 || ai < 0) return; score.fill(30); score[li * ACROSS.length + ai] = 0; Object.assign(cal, { across: saved.across, delayMs: saved.delayMs, learnt: true, pairs: CAL_MIN }); }
+    function restore(saved) { if (!saved || !saved.learnt) return; const near = (L, v) => L.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(L[b] - v) ? i : b), 0), li = near(LAGS, saved.delayMs), ai = near(ACROSS, saved.across); if (Math.abs(ACROSS[ai] - saved.across) > 4 || Math.abs(LAGS[li] - saved.delayMs) > 10) return; /* (the nearest width and delay on the lists; a calibration far outside them is not used) */ score.fill(30); score[li * ACROSS.length + ai] = 0; Object.assign(cal, { across: ACROSS[ai], delayMs: LAGS[li], learnt: true, pairs: CAL_MIN }); }
     function look(pic, t, headAt, aspect, near) {
       const cur = pic.lum, out = [];
       if (W !== pic.W || H !== pic.H) { W = pic.W; H = pic.H; prev = null; mask = new Uint8Array(W * H); diff = new Uint8Array(W * H); stack = new Int32Array(W * H); sumI = new Float64Array((W + 1) * (H + 1)); }
@@ -298,5 +300,5 @@
     };
     return bt;
   }
-  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.4.0' };
+  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.4.1' };
 });

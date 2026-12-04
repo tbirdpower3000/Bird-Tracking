@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Bird Tracking: spotting small things in the sky with a phone</title>
-<meta name="description" content="A simulator and a tracking library for spotting and following birds and small drones in the sky from a phone's camera." />
+<meta name="description" content="A simulator and a tracking library for spotting and following birds and other small things in the sky from a phone's camera." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
@@ -72,7 +72,7 @@
   <canvas id="sky" aria-hidden="true"></canvas>
   <div class="title"><div class="inner">
     <h1>Bird Tracking</h1>
-    <p>Finding and following birds and small drones in the sky from a phone's camera, built and measured in a simulator first.</p>
+    <p>Finding and following birds and other small things in the sky from a phone's camera, built and measured in a simulator first.</p>
     <div class="legend"><span class="box">where the tracker says it is</span><span class="ring">where it will be in a second</span></div>
   </div></div>
 </header>
@@ -80,22 +80,22 @@
 <main>
   <section>
     <h2>What this is</h2>
-    <p>A small drone a hundred metres away is a few dark pixels in a phone's picture, and a bird is not much bigger. This project works out how a phone can still find them, follow them, and say where they are heading, while the person holding it turns their head.</p>
-    <p>It has two parts. A <strong>simulator</strong> flies drones and birds by their physics and draws the picture an iPhone 15 Pro's ultra-wide camera would take, so every idea can be measured against the truth. <strong>BirdTrack</strong> is the tracker itself, a single file with no dependencies that runs in any web page. It started as the Bird tracker in <a href="https://github.com/tbirdpower3000/VR-Portal">VR Portal</a>.</p>
+    <p>A bird a hundred metres away is a few dark pixels in a phone's picture. This project works out how a phone can still find them, follow them, and say where they are heading, while the person holding it turns their head.</p>
+    <p>It has two parts. A <strong>simulator</strong> flies birds and other targets by their physics and draws the picture an iPhone 15 Pro's ultra-wide camera would take, so every idea can be measured against the truth. <strong>BirdTrack</strong> is the tracker itself, a single file with no dependencies that runs in any web page. It started as the Bird tracker in <a href="https://github.com/tbirdpower3000/VR-Portal">VR Portal</a>.</p>
   </section>
 
   <section aria-labelledby="try">
     <h2 id="try">Try it</h2>
     <div class="try">
-      <a href="simulator.html"><strong>The simulator</strong><span>Fly a drone or a bird past a simulated phone and watch the tracker follow it. Runs best on a computer.</span></a>
-      <a href="data.html"><strong>Training pictures</strong><span>Sky pictures with every drone and bird labelled exactly, for teaching a recogniser.</span></a>
+      <a href="simulator.html"><strong>The simulator</strong><span>Fly a bird past a simulated phone and watch the tracker follow it. Runs best on a computer.</span></a>
+      <a href="data.html"><strong>Training pictures</strong><span>Sky pictures with every bird and flying object labelled exactly, for teaching a recogniser.</span></a>
       <a href="example.html"><strong>On a phone</strong><span>The tracker alone, with your phone's camera and motion sensor. Not yet tested on a phone.</span></a>
     </div>
   </section>
 
   <section aria-labelledby="how-well">
     <h2 id="how-well">How well it works</h2>
-    <p>Every version is measured on the same 48 simulated flights: two sizes of quadcopter, a cross-wing and a delta-wing drone, a pigeon, a crow and a gull, each on several paths. A right sighting means the tracker had the target that moment; a false one means it had something that was not there.</p>
+    <p>Every version is measured on the same 48 simulated flights: a pigeon, a crow, a gull and four other small flying shapes of different sizes and speeds, each on several paths. A right sighting means the tracker had the target that moment; a false one means it had something that was not there.</p>
     <div class="scroll">
     <table>
       <thead><tr><th>Version</th><th class="n">Right sightings</th><th class="n">False, per 100 looks</th><th class="n">Box error</th></tr></thead>
@@ -114,7 +114,7 @@
     <h3>What changed, version by version</h3>
     <ol class="steps">
       <li>The tracker became a library of its own, finding things that moved against the sky after allowing for the camera's own turn, and learning the lens's width and the camera's delay from the pictures.</li>
-      <li>A finer picture for tiny targets, faint sightings kept when their path is steady, and hovering drones found once the head turns a little. Marks on the lens are ignored.</li>
+      <li>A finer picture for tiny targets, faint sightings kept when their path is steady, and things that hover found once the head turns a little. Marks on the lens are ignored.</li>
       <li>Matching sightings to targets with windows scaled to how fast each can move. A bird circling the person had been starting a new target at every sighting.</li>
       <li>Two methods at once, a motion finder and a spot finder, their sightings merged. Any other recogniser's boxes can be added.</li>
     </ol>
@@ -122,22 +122,18 @@
 
   <section aria-labelledby="methods">
     <h2 id="methods">Which method sees what</h2>
-    <p>Each method measured on its own: the share of moments it saw the target.</p>
+    <p>Each method measured on its own: the share of moments it saw the bird.</p>
     <div class="scroll">
     <table>
       <thead><tr><th>Target</th><th class="n">Motion</th><th class="n">Spots</th><th class="n">Phone's recogniser</th></tr></thead>
       <tbody>
-        <tr><td>Quadcopter, larger</td><td class="n">61%</td><td class="n best">85%</td><td class="n">3%</td></tr>
-        <tr><td>Quadcopter, small</td><td class="n">60%</td><td class="n best">81%</td><td class="n">1%</td></tr>
         <tr><td>Crow</td><td class="n best">84%</td><td class="n">78%</td><td class="n">2%</td></tr>
         <tr><td>Gull</td><td class="n best">78%</td><td class="n">66%</td><td class="n">1%</td></tr>
         <tr><td>Pigeon</td><td class="n best">78%</td><td class="n">72%</td><td class="n">0%</td></tr>
-        <tr><td>Delta-wing drone</td><td class="n best">65%</td><td class="n">58%</td><td class="n">0%</td></tr>
-        <tr><td>Cross-wing drone</td><td class="n best">26%</td><td class="n">9%</td><td class="n">0%</td></tr>
       </tbody>
     </table>
     </div>
-    <p class="quiet">The phone's built-in object recogniser was made for larger things and rarely sees targets this small. The thin cross-wing drone is the hardest for every method.</p>
+    <p class="quiet">The phone's built-in object recogniser was made for larger things and rarely sees targets this small.</p>
   </section>
 
   <section aria-labelledby="use">
@@ -155,14 +151,14 @@ const targets = bt.frame(video, timeMs);  // a video, a canvas, or plain pixels
     <ul class="read">
       <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/RESULTS.md">Every test run</a> and the change from the one before</li>
       <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/ERROR-ANALYSIS.md">Where the error comes from</a>, explained by physics</li>
-      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/METHODS.md">Each method on its own</a>, by kind of drone and bird</li>
+      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/METHODS.md">Each method on its own</a>, by kind of target</li>
       <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/RESEARCH.md">How others do it</a>: a checked review of published work</li>
       <li><a href="https://github.com/tbirdpower3000/Bird-Tracking">The code</a> on GitHub</li>
     </ul>
   </section>
 
   <footer>
-    <p>The drones and birds are general shapes at real size, made from public figures, not copies of any real aircraft. Licensed under Apache 2.0.</p>
+    <p>The birds and other targets are general shapes at real size. Licensed under Apache 2.0.</p>
   </footer>
 </main>
 
@@ -189,7 +185,7 @@ const targets = bt.frame(video, timeMs);  // a video, a canvas, or plain pixels
     const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#b9cfe3'); sky.addColorStop(1, '#e8eff5'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
     clouds.forEach((c) => { const x = (c.x + t * 6) % (W + 2 * c.r) - c.r, rg = g.createRadialGradient(x, c.y, 0, x, c.y, c.r); rg.addColorStop(0, 'rgba(255,255,255,' + c.a + ')'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(x - c.r, c.y - c.r, 2 * c.r, 2 * c.r); });
     const p = path(t), lag = path(t - 0.12), ahead = path(t + 1);
-    // the speck itself: a few dark pixels, as a phone sees a drone far off
+    // the speck itself: a few dark pixels, as a phone sees a bird far off
     g.fillStyle = '#24303c'; g.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 1, 5, 3); g.fillRect(Math.round(p.x) - 4, Math.round(p.y) - 2, 2, 1); g.fillRect(Math.round(p.x) + 3, Math.round(p.y) - 2, 2, 1);
     // the box (corners only, as the tracker draws it), eased toward where the speck was a moment ago
     shown = shown ? { x: shown.x + (lag.x - shown.x) * 0.25, y: shown.y + (lag.y - shown.y) * 0.25 } : lag;

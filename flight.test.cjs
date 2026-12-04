@@ -1,5 +1,5 @@
-// Checks of the drone's physics against its spec, by hand-worked numbers (node tests/drone-sim/drone.test.cjs).
-const S = require('./drone.js'), SP = require('./spec.json'), spec = Object.assign({}, SP.targets.mini, { wind: SP.wind });
+// Checks of the flight physics against the spec, by hand-worked numbers (node flight.test.cjs).
+const S = require('./flight.js'), SP = require('./spec.json'), spec = Object.assign({}, SP.targets.mini, { wind: SP.wind });
 let bad = 0; const ok = (what, cond, got) => { console.log((cond ? 'ok   ' : 'FAIL ') + what + (got != null ? '  (' + got + ')' : '')); if (!cond) bad++; };
 const calm = Object.assign({}, spec, { wind: { speed: 0, gust: 0 } });
 

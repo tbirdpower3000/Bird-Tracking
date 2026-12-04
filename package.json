@@ -1,10 +1,19 @@
 {
   "name": "birdtrack",
-  "version": "0.4.0",
-  "description": "Find and follow small things in the sky (birds, drones) from a moving camera: a motion finder that allows for the camera's turn, a Kalman follower (a centre with velocity and acceleration vectors), and self-calibration of the lens width and camera delay. No dependencies.",
+  "version": "0.4.1",
+  "description": "Find and follow small things in the sky, such as birds, from a moving camera: a motion finder and a spot finder that allow for the camera's turn, a Kalman follower, and self-calibration of the lens width and camera delay. No dependencies.",
   "main": "birdtrack.js",
   "license": "Apache-2.0",
-  "repository": { "type": "git", "url": "https://github.com/tbirdpower3000/Bird-Tracking.git" },
-  "scripts": { "test": "node birdtrack.test.cjs && node drone.test.cjs" },
-  "files": ["birdtrack.js", "README.md", "LICENSE"]
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tbirdpower3000/Bird-Tracking.git"
+  },
+  "scripts": {
+    "test": "node birdtrack.test.cjs && node flight.test.cjs"
+  },
+  "files": [
+    "birdtrack.js",
+    "README.md",
+    "LICENSE"
+  ]
 }
