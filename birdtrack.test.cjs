@@ -101,4 +101,21 @@ const camTurn = (t) => qYaw(5 + 12 * t + 5 * Math.sin(t * 4));
   const r = play({}, null, 0, true, camTurn, 4);
   ok('a mark on the lens never becomes a target', r.ids === 0, r.ids + ' targets'); }
 
+// 9, 10 (BirdTrack 0.3.0): matching. A fast dot is picked up from a standing start; two dots that cross keep their names.
+function twoDots(q, dots) { const W1 = 640, H1 = 360, data = new Uint8Array(W1 * H1);
+  for (let y = 0; y < H1; y++) for (let x = 0; x < W1; x++) { const d = BT.dirFromPic((x + 0.5) / W1, (y + 0.5) / H1, q, ACROSS, H1 / W1), az = Math.atan2(d[0], -d[2]), el = Math.asin(d[1]);
+    let l = 170 + 30 * Math.sin(az * 9) * Math.cos(el * 7) + 25 * Math.sin(az * 23 + el * 11); dots.forEach((dt) => { if (ang(d, dt) < 0.45) l = 40; }); data[y * W1 + x] = Math.max(0, Math.min(255, l)); }
+  return { width: W1, height: H1, data }; }
+const sky = (azDeg, elDeg) => { const a = azDeg * D, e = elDeg * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
+{ const cam = (t) => qYaw(10 - 6 * t + 2 * Math.sin(t * 3)), fast = (t) => sky(-35 + 30 * t, 20);
+  const bt = BT.create({ across: ACROSS, aspect: 9 / 16, delayMs: DELAY, learn: false }); let hm = 0, found = 0, errs = [];
+  for (let ms = 250; ms <= 2250; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, cam(hm / 1000)); const tp = (ms - DELAY) / 1000, tg = bt.frame(twoDots(cam(tp), [fast(tp)]), ms); if (tg.length) { found++; errs.push(ang(tg[0].dir, fast(ms / 1000))); } }
+  ok('a dot crossing at 30 degrees a second (7.5 between looks) is picked up and followed', found >= 5 && errs.every((e) => e < 1.5), found + ' of 9 looks, worst ' + (errs.length ? Math.max(...errs).toFixed(2) : '-')); }
+{ const cam = (t) => qYaw(-2 * Math.sin(t * 2)), A = (t) => sky(-14 + 8 * t, 16 + 2 * t), B2 = (t) => sky(14 - 8 * t, 24 - 2 * t); // (they cross at 1.75 s, 2 degrees apart in height)
+  const bt = BT.create({ across: ACROSS, aspect: 9 / 16, delayMs: DELAY, learn: false }); let hm = 0, idA = null, idB = null, swaps = 0, both = 0;
+  for (let ms = 250; ms <= 3500; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, cam(hm / 1000)); const tp = (ms - DELAY) / 1000, tg = bt.frame(twoDots(cam(tp), [A(tp), B2(tp)]), ms), t = ms / 1000;
+    if (tg.length === 2) { both++; const near = (f) => tg.reduce((b, x) => (ang(x.dir, f(t)) < ang(b.dir, f(t)) ? x : b)); const a = near(A).id, b = near(B2).id;
+      if (idA == null) { idA = a; idB = b; } else if (a !== idA || b !== idB) swaps++; } }
+  ok('two dots that cross keep their own names', both >= 6 && swaps === 0 && idA !== idB, both + ' looks with both, ' + swaps + ' swaps'); }
+
 console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

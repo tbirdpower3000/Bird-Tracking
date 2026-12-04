@@ -146,3 +146,43 @@ Two lessons from the way there:
   around a little.
 
 The cost is the open question. 33 ms a look on the desktop may be 100 ms or more on a phone.
+
+## 6. BirdTrack 0.3.0: matching sightings to targets
+
+This change followed the third recommendation in [RESEARCH.md](RESEARCH.md):
+- each target's matching window grows with how far it can have gone since it was last seen: its own speed once known,
+  or any plausible speed (up to 40 degrees a second) while it is new;
+- a pair is scored by its distance as a share of that window;
+- believed targets choose first;
+- a target lost in the last 2 seconds takes back a sighting where it should be.
+
+The flaw it fixed was found in the per-flight numbers. A bird circling the person was seen in every look, 0.3 degrees
+from the truth, but each sighting started a new target, because a new target's window was 3 degrees and the bird moved
+4.6 degrees between looks. No target got past its first sighting.
+
+The same 48 test flights:
+
+| | 0.2.0 | 0.3.0 | VR Portal, improved |
+|---|---|---|---|
+| Right sightings | 27.4% (26.0 to 28.8) | 45.9% (44.3 to 47.4) | 34.1% (32.6 to 35.6) |
+| False per 100 looks | 0.0 | 0.0 | 1.9 |
+| Box error now (median) | 0.15 | 0.15 | 0.48 |
+| Ring 1 s ahead (median of flights) | 2.6 | 3.2 | 4.8 |
+
+Flight by flight, right sightings rose by 19.9 points over 0.2.0 (95% range +12.2 to +28.4; Wilcoxon p = 2e-9). The
+box error did not change. 0.3.0 now finds more than VR Portal's improved tracker, with no false sightings and a third
+of its box error. By target, 0.3.0 against the improved tracker:
+
+| Target | 0.3.0 | Improved tracker |
+|---|---|---|
+| Cross-wing drone | 19% | 2% |
+| Small quadcopter | 54% | 42% |
+| Larger quadcopter | 52% | 38% |
+| Delta wing | 53% | 33% |
+| Pigeon | 67% | 62% |
+| Crow | 66% | 74% |
+| Gull | 63% | 66% |
+
+Along the way, the lens-mark rule of 0.2.0 was found to throw away birds circling the person. A head follows them at a
+steady pace, so they stay nearly still in the picture. The rule now needs half a pixel of stillness over 6 sightings with
+5 degrees of turning; until then, a target that has not moved at all in the picture waits.

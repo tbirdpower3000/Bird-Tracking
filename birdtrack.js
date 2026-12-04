@@ -39,6 +39,9 @@
  *     even though it never moved (a hovering drone). Options stills and faintSightings turn 7 and 8 off.
  *     Faint sightings and still things count only above the horizon (minElevation, 2 degrees): the camera's turn says
  *     which way is up (y up). Ordinary moving sightings count anywhere.
+ * 10. Matching (0.3.0): each target's window grows with how far it can have gone (its speed, or any plausible speed up
+ *     to maxRate degrees a second while it is new); pairs are scored as a share of the window; believed targets choose
+ *     first; a target lost in the last 2 s takes back a sighting just where it should be.
  *  9. A mark on the lens: a target whose sightings stay at the very same place in the picture while the camera turns is
  *     on the lens, not in the sky, and is never believed.
  * The picture is shrunk to 640 values across by default (width): a 4-pixel target is then a quarter of a value, not a
@@ -201,15 +204,17 @@
 
   // ---------- the tracker: pictures in, targets out ----------
   function create(o) {
-    o = Object.assign({ minElevation: 2, stills: true, faintSightings: true, across: 100, aspect: 9 / 16, delayMs: 0, width: 640, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
-    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = [], stills = []; let nextId = 1, lastPic = null, lastSeen = [];
-    // a mark on the lens: sightings at the very same place in the picture (within 1.5 pixels of 640) while the camera
-    // turned more than 1.5 degrees; something in the sky followed by a head wanders across the picture more than that
-    const onLens = (k) => { const P = k.pics; if (P.length < 3) return false; let spread = 0, turn = 0;
+    o = Object.assign({ maxRate: 40, minElevation: 2, stills: true, faintSightings: true, across: 100, aspect: 9 / 16, delayMs: 0, width: 640, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
+    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = [], stills = [], lost = []; let nextId = 1, lastPic = null, lastSeen = [];
+    // a mark on the lens: 6 sightings at the very same place in the picture (within half a pixel of 640) while the camera
+    // turned more than 5 degrees. A target followed steadily by a head also stays nearly still in the picture, but a
+    // person's following wanders by a pixel or more; a mark does not move at all. (A looser rule, 1.5 pixels over 3
+    // sightings, threw away birds circling the person, which a head follows at a steady pace.)
+    const onLens = (k) => { const P = k.pics; if (P.length < 2) return false; let spread = 0, turn = 0;
       for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { spread = Math.max(spread, Math.hypot(P[i][0] - P[j][0], (P[i][1] - P[j][1]) * o.aspect)); turn = Math.max(turn, angle(P[i][2], P[j][2])); }
-      return spread < 1.5 / 640 && turn > 1.5 * D; };
+      return spread < 0.5 / 640 && turn > (P.length < 6 ? 1.5 : 5) * D; }; /* (until 6 sightings, one that has not moved at all in the picture waits; at 6 it is a mark) */
     const ok = (k) => k.hits >= k.need && (!k.faintBorn || k.f.innov < 0.6 * D) && !onLens(k); /* (a target born of faint sightings is believed only once its path is steady) */
-    const note = (k, d, fwd) => { k.pics.push([d.s.cx, d.s.cy, fwd]); if (k.pics.length > 6) k.pics.shift(); };
+    const note = (k, d, fwd) => { k.pics.push([d.s.cx, d.s.cy, fwd]); if (k.pics.length > 8) k.pics.shift(); };
     const across = () => finder.cal.across, delay = () => finder.cal.delayMs;
     const bt = {
       head(t, q) { heads.push(t, q); },
@@ -232,13 +237,28 @@
           for (let i = stills.length - 1; i >= 0; i--) if (ts - stills[i].lastT > 1) stills.splice(i, 1);
         }
         // each sighting to the nearest target that expects it (nearest pairs first), within its gate
-        const pairs = []; tracks.forEach((k, ki) => { const p = k.f.at(ts); if (!p) return; const gate = o.gateDeg * D + Math.min(20 * D, Math.hypot(k.speed || 0, 0) * D * Math.max(0.1, ts - k.f.last)) + 3 * k.f.spread();
-          dets.forEach((d, di) => { const a = angle(p, d.dir); if (a < gate) pairs.push([a, ki, di]); }); });
-        pairs.sort((p, q) => p[0] - q[0]); const usedK = new Set(), usedD = new Set();
-        const fwd = qrot(qNow, [0, 0, -1]);
-        pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); k.hits++; k.size = Math.max(d.s.w, d.s.h); k.speed = Math.hypot(k.f.vectors(ts).velocity.across, k.f.vectors(ts).velocity.up); });
-        dets.forEach((d, di) => { if (usedD.has(di) || !(d.s.moved || d.s.still) || tracks.length >= o.maxTargets * 4) return; const f = Follower(o); f.see(ts, d.dir, d.s.score); const k = { id: nextId++, f, hits: 1, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0, faintBorn: !!d.s.faint, need: o.confirm + (d.s.faint ? 2 : 0) - (d.s.still ? o.confirm - 1 : 0), pics: [] }; note(k, d, fwd); tracks.push(k); });
-        for (let i = tracks.length - 1; i >= 0; i--) if (ts - tracks[i].f.last > (ok(tracks[i]) ? o.coast : 0.6)) tracks.splice(i, 1);
+        // matching sightings to targets (0.3.0). Each target has a window: its base (gateDeg), how far it can have gone since
+        // it was last seen (its own speed once known, 1.5 times over; any plausible speed, maxRate, while it has fewer than 3
+        // sightings and its speed is not yet known), and its own uncertainty. A pair is scored by its distance as a share of
+        // that window, so a fast target and a slow one compete fairly. Believed targets choose first among clear sightings;
+        // then every target among what is left, faint sightings too.
+        const fwd = qrot(qNow, [0, 0, -1]), usedK = new Set(), usedD = new Set();
+        const windowOf = (k) => { const dt = Math.max(0.1, ts - k.f.last), rate = k.hits < 3 ? o.maxRate : Math.max(k.speed * 1.5, 2); return o.gateDeg * D + Math.min(30 * D, rate * D * dt) + 3 * k.f.spread(); };
+        const match = (trackOk, detOk) => { const pairs = [];
+          tracks.forEach((k, ki) => { if (usedK.has(ki) || !trackOk(k)) return; const p = k.f.at(ts); if (!p) return; const g = windowOf(k);
+            dets.forEach((d, di) => { if (usedD.has(di) || !detOk(d)) return; const a = angle(p, d.dir); if (a < g) pairs.push([a / g, ki, di]); }); });
+          pairs.sort((p, q) => p[0] - q[0]);
+          pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); k.hits++; k.size = Math.max(d.s.w, d.s.h); const v = k.f.vectors(ts).velocity; k.speed = Math.hypot(v.across, v.up); }); };
+        match((k) => ok(k), (d) => !d.s.faint);
+        match(() => true, () => true);
+        // a sighting no target claims: a target lost in the last 2 s that should be just there takes it back (its name and
+        // its history kept); otherwise it starts a new target
+        dets.forEach((d, di) => { if (usedD.has(di) || !(d.s.moved || d.s.still) || tracks.length >= o.maxTargets * 4) return;
+          let back = null, bestScore = 1; lost.forEach((k, li) => { if (ts - k.f.last > 2) return; const p = k.f.at(ts); if (!p) return; const sc = angle(p, d.dir) / (windowOf(k) * 1.5); if (sc < bestScore) { bestScore = sc; back = li; } });
+          if (back != null) { const k = lost.splice(back, 1)[0]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); k.hits++; tracks.push(k); usedD.add(di); return; }
+          const f = Follower(o); f.see(ts, d.dir, d.s.score); const k = { id: nextId++, f, hits: 1, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0, faintBorn: !!d.s.faint, need: o.confirm + (d.s.faint ? 2 : 0) - (d.s.still ? o.confirm - 1 : 0), pics: [] }; note(k, d, fwd); tracks.push(k); });
+        for (let i = lost.length - 1; i >= 0; i--) if (ts - lost[i].f.last > 2) lost.splice(i, 1);
+        for (let i = tracks.length - 1; i >= 0; i--) if (ts - tracks[i].f.last > (ok(tracks[i]) ? o.coast : 0.6)) { const k = tracks.splice(i, 1)[0]; if (ok(k)) lost.push(k); }
         return bt.targets(t);
       },
       targets(t) {
@@ -258,5 +278,5 @@
     };
     return bt;
   }
-  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.2.0' };
+  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.3.0' };
 });

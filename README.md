@@ -22,7 +22,9 @@ Each target is a centre point with two vectors starting from it, velocity and ac
 Sightings come from a motion finder that allows for the camera's own turn. The library learns the lens's width and the
 camera's delay from the pictures. It can follow several targets at once. Version 0.2.0 looks at a picture 640 values
 across, takes faint sightings when their path is steady, finds a still thing (a hovering drone) once the camera has
-turned, and ignores marks on the lens.
+turned, and ignores marks on the lens. Version 0.3.0 matches sightings to targets with windows scaled to how fast each
+can move; on 48 test flights it found the target in 46% of looks, with no false sightings and a 0.15 degree median
+error (see ERROR-ANALYSIS.md, section 6).
 
 - `birdtrack.test.cjs` checks it in Node, with pictures made from plain numbers (`npm test`). GitHub runs the checks
   after every push.
