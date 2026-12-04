@@ -3,7 +3,7 @@
 A simulator for testing how well a phone can spot and follow birds and small drones in the sky, built to develop the
 Bird tracker in [VR Portal](https://github.com/tbirdpower3000/VR-Portal).
 
-Open it: https://tbirdpower3000.github.io/bird-tracking/
+Open it: https://tbirdpower3000.github.io/Bird-Tracking/
 
 ## What it does
 
