@@ -3,7 +3,7 @@
 A simulator for testing how well a phone can spot and follow birds and small drones in the sky, built to develop the
 Bird tracker in [VR Portal](https://github.com/tbirdpower3000/VR-Portal).
 
-Open it: https://tbirdpower3000.github.io/Bird-Tracking/
+Site: https://tbirdpower3000.github.io/Bird-Tracking/ (the simulator itself: [simulator.html](https://tbirdpower3000.github.io/Bird-Tracking/simulator.html))
 
 ## The BirdTrack library
 
@@ -73,7 +73,7 @@ The phone is an iPhone 15 Pro using its ultra-wide camera, as the VR Portal home
   after every push.
 - `models.js`: the shapes.
 - `spec.json`: the targets, the phone, the wind and the person.
-- `index.html`: the simulator.
+- `simulator.html`: the simulator. `index.html`: the site's front page.
 - `birdtrack.js`, `birdtrack.test.cjs`, `example.html`: the standalone tracker (see above).
 - `motion.js`, `lead.js`: the motion finder and the Kalman follower as tried inside VR Portal's tracker in the simulator.
 - `tune.cjs`: chooses the follower's settings by replaying recorded flights (tuned on one seed, tested on others).

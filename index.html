@@ -3,241 +3,206 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Bird and drone tracking simulator</title>
+<title>Bird Tracking: spotting small things in the sky with a phone</title>
+<meta name="description" content="A simulator and a tracking library for spotting and following birds and small drones in the sky from a phone's camera." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
 <style>
-  html, body { margin: 0; background: #0b1018; color: #e9eef5; font: 15px/1.45 system-ui, sans-serif; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px; }
-  h1 { font-size: 1.3rem; margin: 0 0 4px; } .muted { color: #9fb0c6; }
-  #view { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
-  #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  table { border-collapse: collapse; font-size: 0.85rem; margin: 10px 0; } td, th { padding: 2px 8px; border-bottom: 1px solid #ffffff1f; text-align: right; } th { color: #9fb0c6; font-weight: 500; } td:first-child, th:first-child { text-align: left; }
-  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 0; background: #ffd88a; color: #111; font-weight: 600; }
+  :root {
+    --sky: #dce7f1; --page: #eef2f5; --ink: #1c2733; --quiet: #5a6b7d; --rule: #c7d2dc;
+    --amber: #e8a317; --amber-text: #8f6106; --lead: #23845a; --white: #ffffff;
+    --measure: 68ch;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--page); color: var(--ink); font: 400 1.0625rem/1.6 "Atkinson Hyperlegible", system-ui, sans-serif; }
+  body { margin: 0; }
+  a { color: var(--ink); text-decoration-color: var(--amber); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--ink); }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px; border-radius: 2px; }
+
+  /* the hero: the sky, a speck, and the tracker's marks on it */
+  .sky { position: relative; background: var(--sky); min-height: min(78vh, 620px); overflow: hidden; }
+  .sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .sky .title { position: absolute; left: 0; right: 0; bottom: 0; }
+  .sky .inner { max-width: var(--measure); margin: 0 auto; padding: 0 1.25rem 2.5rem; } /* (the same column as the text below) */
+  .sky h1 { margin: 0; font-size: clamp(2.6rem, 7vw, 5.2rem); line-height: 0.95; letter-spacing: -0.02em; font-weight: 700; max-width: 12ch; }
+  .sky p { margin: 1rem 0 0; max-width: 46ch; font-size: 1.15rem; color: var(--ink); }
+  .legend { margin-top: 1.1rem; font-size: 0.95rem; color: var(--quiet); display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; }
+  .legend span::before { content: ""; display: inline-block; width: 0.9em; height: 0.9em; margin-right: 0.45em; vertical-align: -0.1em; }
+  .legend .box::before { border: 2px solid var(--amber); }
+  .legend .ring::before { border: 2px solid var(--lead); border-radius: 50%; }
+
+  main { max-width: var(--measure); margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+  section { margin: 0 0 3.25rem; }
+  h2 { font-size: 1.55rem; line-height: 1.2; margin: 0 0 0.75rem; letter-spacing: -0.01em; }
+  h3 { font-size: 1.1rem; margin: 1.75rem 0 0.5rem; }
+  p { margin: 0 0 1rem; }
+  .quiet { color: var(--quiet); }
+
+  .try { display: grid; gap: 0.9rem; margin-top: 1.25rem; }
+  .try a { display: block; text-decoration: none; padding: 1rem 1.1rem 1rem 1.2rem; background: var(--white); border-left: 4px solid var(--amber); }
+  .try a strong { display: block; font-size: 1.1rem; }
+  .try a span { color: var(--quiet); }
+  .try a:hover strong { text-decoration: underline; text-decoration-color: var(--amber); text-underline-offset: 3px; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 0.5rem 0 0.75rem; font-size: 0.98rem; }
+  th, td { text-align: left; padding: 0.45rem 0.6rem 0.45rem 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+  th { font-weight: 700; color: var(--quiet); }
+  td.n, th.n { text-align: right; padding-right: 0; padding-left: 0.6rem; }
+  tr.now td { font-weight: 700; }
+  .best { color: var(--lead); font-weight: 700; }
+  .scroll { overflow-x: auto; }
+
+  ol.steps { padding-left: 1.4rem; margin: 0.75rem 0 0; }
+  ol.steps li { margin: 0 0 0.6rem; padding-left: 0.2rem; }
+  ol.steps li::marker { color: var(--amber-text); font-weight: 700; }
+
+  pre { background: var(--ink); color: #e6edf3; padding: 1rem 1.1rem; overflow-x: auto; font-size: 0.9rem; line-height: 1.5; margin: 0.75rem 0 1rem; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
+  p code, li code { background: var(--white); padding: 0.05em 0.3em; }
+
+  ul.read { padding-left: 1.2rem; margin: 0.5rem 0 0; } ul.read li { margin: 0 0 0.45rem; }
+  footer { border-top: 1px solid var(--rule); padding-top: 1.25rem; color: var(--quiet); font-size: 0.95rem; }
+  @media (max-width: 560px) { .sky { min-height: 86vh; } html { font-size: 1rem; } }
 </style>
 </head>
 <body>
+<header class="sky">
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <div class="title"><div class="inner">
+    <h1>Bird Tracking</h1>
+    <p>Finding and following birds and small drones in the sky from a phone's camera, built and measured in a simulator first.</p>
+    <div class="legend"><span class="box">where the tracker says it is</span><span class="ring">where it will be in a second</span></div>
+  </div></div>
+</header>
+
 <main>
-  <h1>Bird and drone tracking simulator <span class="muted" id="ver"></span></h1>
-  <p class="muted">A drone or a bird flies by its physics (<code>drone.js</code>, shapes in <code>models.js</code>); the phone's camera picture is drawn on the graphics card as the camera would take it (its view, size, delay and blur); the bird tile's own recogniser and tracker (<code>VRE.things</code>, <code>VRE.birds</code>) are given those pictures. Green: where the drone really is. Amber: where the tracker says it is. Mint: where it says it will be in a second.</p>
-  <p><button id="go">Run every flight</button> <button id="gal">Show the shapes</button> <span id="status" class="muted">Loading the recogniser...</span></p>
-  <div id="view"><canvas id="pic" width="1280" height="720"></canvas><canvas id="over" width="1280" height="720"></canvas></div>
-  <div id="out"></div>
+  <section>
+    <h2>What this is</h2>
+    <p>A small drone a hundred metres away is a few dark pixels in a phone's picture, and a bird is not much bigger. This project works out how a phone can still find them, follow them, and say where they are heading, while the person holding it turns their head.</p>
+    <p>It has two parts. A <strong>simulator</strong> flies drones and birds by their physics and draws the picture an iPhone 15 Pro's ultra-wide camera would take, so every idea can be measured against the truth. <strong>BirdTrack</strong> is the tracker itself, a single file with no dependencies that runs in any web page. It started as the Bird tracker in <a href="https://github.com/tbirdpower3000/VR-Portal">VR Portal</a>.</p>
+  </section>
+
+  <section aria-labelledby="try">
+    <h2 id="try">Try it</h2>
+    <div class="try">
+      <a href="simulator.html"><strong>The simulator</strong><span>Fly a drone or a bird past a simulated phone and watch the tracker follow it. Runs best on a computer.</span></a>
+      <a href="data.html"><strong>Training pictures</strong><span>Sky pictures with every drone and bird labelled exactly, for teaching a recogniser.</span></a>
+      <a href="example.html"><strong>On a phone</strong><span>The tracker alone, with your phone's camera and motion sensor. Not yet tested on a phone.</span></a>
+    </div>
+  </section>
+
+  <section aria-labelledby="how-well">
+    <h2 id="how-well">How well it works</h2>
+    <p>Every version is measured on the same 48 simulated flights: two sizes of quadcopter, a cross-wing and a delta-wing drone, a pigeon, a crow and a gull, each on several paths. A right sighting means the tracker had the target that moment; a false one means it had something that was not there.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>Version</th><th class="n">Right sightings</th><th class="n">False, per 100 looks</th><th class="n">Box error</th></tr></thead>
+      <tbody>
+        <tr><td>VR Portal's tracker as it was</td><td class="n">16.4%</td><td class="n">1.4</td><td class="n">3.70°</td></tr>
+        <tr><td>VR Portal's tracker, improved</td><td class="n">34.1%</td><td class="n">1.9</td><td class="n">0.80°</td></tr>
+        <tr><td>BirdTrack 0.1</td><td class="n">22.1%</td><td class="n">0.0</td><td class="n">0.50°</td></tr>
+        <tr><td>BirdTrack 0.2</td><td class="n">27.4%</td><td class="n">0.0</td><td class="n">0.20°</td></tr>
+        <tr><td>BirdTrack 0.3</td><td class="n">45.9%</td><td class="n">0.0</td><td class="n">0.25°</td></tr>
+        <tr class="now"><td>BirdTrack 0.4</td><td class="n">51.3%</td><td class="n">0.1</td><td class="n">0.20°</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="quiet">Box error is the median, over flights, of how far the tracker's box was from the target's centre. These results come from the simulator on a desktop computer, not from a phone.</p>
+
+    <h3>What changed, version by version</h3>
+    <ol class="steps">
+      <li>The tracker became a library of its own, finding things that moved against the sky after allowing for the camera's own turn, and learning the lens's width and the camera's delay from the pictures.</li>
+      <li>A finer picture for tiny targets, faint sightings kept when their path is steady, and hovering drones found once the head turns a little. Marks on the lens are ignored.</li>
+      <li>Matching sightings to targets with windows scaled to how fast each can move. A bird circling the person had been starting a new target at every sighting.</li>
+      <li>Two methods at once, a motion finder and a spot finder, their sightings merged. Any other recogniser's boxes can be added.</li>
+    </ol>
+  </section>
+
+  <section aria-labelledby="methods">
+    <h2 id="methods">Which method sees what</h2>
+    <p>Each method measured on its own: the share of moments it saw the target.</p>
+    <div class="scroll">
+    <table>
+      <thead><tr><th>Target</th><th class="n">Motion</th><th class="n">Spots</th><th class="n">Phone's recogniser</th></tr></thead>
+      <tbody>
+        <tr><td>Quadcopter, larger</td><td class="n">61%</td><td class="n best">85%</td><td class="n">3%</td></tr>
+        <tr><td>Quadcopter, small</td><td class="n">60%</td><td class="n best">81%</td><td class="n">1%</td></tr>
+        <tr><td>Crow</td><td class="n best">84%</td><td class="n">78%</td><td class="n">2%</td></tr>
+        <tr><td>Gull</td><td class="n best">78%</td><td class="n">66%</td><td class="n">1%</td></tr>
+        <tr><td>Pigeon</td><td class="n best">78%</td><td class="n">72%</td><td class="n">0%</td></tr>
+        <tr><td>Delta-wing drone</td><td class="n best">65%</td><td class="n">58%</td><td class="n">0%</td></tr>
+        <tr><td>Cross-wing drone</td><td class="n best">26%</td><td class="n">9%</td><td class="n">0%</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="quiet">The phone's built-in object recogniser was made for larger things and rarely sees targets this small. The thin cross-wing drone is the hardest for every method.</p>
+  </section>
+
+  <section aria-labelledby="use">
+    <h2 id="use">Use the tracker</h2>
+    <p>Give it the camera's turn as often as it is known, and each picture as it arrives. It gives back every target it is following.</p>
+<pre><code>const bt = BirdTrack.create({ across: 100, aspect: 9 / 16 });
+bt.head(timeMs, quaternion);              // from the phone's motion sensor
+const targets = bt.frame(video, timeMs);  // a video, a canvas, or plain pixels
+// each target: where it is, its velocity, where it will be, which methods saw it</code></pre>
+    <p>Install it in another project with <code>npm install github:tbirdpower3000/Bird-Tracking</code>, or copy <code>birdtrack.js</code>.</p>
+  </section>
+
+  <section aria-labelledby="read">
+    <h2 id="read">Read more</h2>
+    <ul class="read">
+      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/RESULTS.md">Every test run</a> and the change from the one before</li>
+      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/ERROR-ANALYSIS.md">Where the error comes from</a>, explained by physics</li>
+      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/METHODS.md">Each method on its own</a>, by kind of drone and bird</li>
+      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking/blob/main/RESEARCH.md">How others do it</a>: a checked review of published work</li>
+      <li><a href="https://github.com/tbirdpower3000/Bird-Tracking">The code</a> on GitHub</li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>The drones and birds are general shapes at real size, made from public figures, not copies of any real aircraft. Licensed under Apache 2.0.</p>
+  </footer>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
 <script>
-  // The tracker under test is VR Portal's own engine: from the site, or with ?engine=local from a VR-Portal folder beside
-  // this one (to try a change to the engine before it is pushed).
-  document.write('<script src="' + (new URLSearchParams(location.search).get('engine') === 'local' ? '../VR-Portal/v2/vr-engine.js' : 'https://tbirdpower3000.github.io/VR-Portal/v2/vr-engine.js?v=2.96.0') + '"><\/script>');
-</script>
-<script src="drone.js"></script>
-<script src="models.js"></script>
-<script src="motion.js"></script>
-<script src="lead.js"></script>
-<script src="birdtrack.js"></script>
-<script>
-(async function () {
+(function () {
   'use strict';
-  const $ = (id) => document.getElementById(id), D = Math.PI / 180, say = (s) => { $('status').textContent = s; };
-  if (!window.THREE || !window.VRE) { say('The page could not load its parts (three.js or VR Portal\'s engine). Check the connection and reload.'); return; }
-  $('ver').textContent = 'VR Portal engine ' + VRE.version;
-  const spec = await (await fetch('spec.json')).json(), PH = spec.phone, HO = spec.holder;
-  const W = PH.width, H = PH.height, EYE = new THREE.Vector3(0, HO.eyeHeight, 0);
-
-  // ================= the world, drawn on the graphics card =================
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
-  const scene = new THREE.Scene();
-  const vfov = 2 * Math.atan(Math.tan(PH.across * D / 2) * H / W) / D;
-  const cam = new THREE.PerspectiveCamera(vfov, W / H, 0.05, 3000); cam.position.copy(EYE);
-  { // sky: a blue that pales to the horizon, with soft clouds (they give the sky finder something to be fooled by)
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
-    const gr = g.createLinearGradient(0, 0, 0, 256); const DEEP = new URLSearchParams(location.search).get('sky') === 'deep'; /* (?sky=deep: a clear deep blue sky, darker than 110 of 255 all over, and few clouds) */
-    gr.addColorStop(0, DEEP ? '#1f4f9a' : '#3f74b8'); gr.addColorStop(1, DEEP ? '#7fa6d6' : '#d4e6f6'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 512);
-    const r = DroneSim.rng(5); for (let i = 0; i < (DEEP ? 6 : 70); i++) { const x = r() * 1024, y = 60 + r() * 170, s = 20 + r() * 60; const rg = g.createRadialGradient(x, y, 0, x, y, s); rg.addColorStop(0, 'rgba(255,255,255,0.55)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(x - s, y - s, 2 * s, 2 * s); }
-    const t = new THREE.CanvasTexture(c); const sky = new THREE.Mesh(new THREE.SphereGeometry(2500, 48, 24), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false })); scene.add(sky);
+  // The sky, a speck crossing it, and the tracker's marks: an amber box where it is judged to be (a moment behind, as a
+  // real tracker is), and a green line and ring to where it will be in a second. Drawn once, still, for reduced motion.
+  const cv = document.getElementById('sky'), g = cv.getContext('2d');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W = 0, H = 0, clouds = [];
+  function size() {
+    const r = cv.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0);
+    let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    clouds = Array.from({ length: 14 }, () => ({ x: rnd() * W, y: rnd() * H * 0.6, r: 60 + rnd() * 160, a: 0.25 + rnd() * 0.35 }));
   }
-  { // ground: grass with some texture, a ring of trees and a few houses at 120 to 300 m
-    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), r = DroneSim.rng(9);
-    g.fillStyle = '#5d7a43'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 4000; i++) { g.fillStyle = r() < 0.5 ? '#4f6a38' : '#6e8b50'; g.fillRect(r() * 256, r() * 256, 2, 2); }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(400, 400); t.anisotropy = 8;
-    const gnd = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ map: t })); gnd.rotation.x = -Math.PI / 2; scene.add(gnd);
-    const treeG = new THREE.ConeGeometry(1, 1, 7), treeM = new THREE.MeshLambertMaterial({ color: 0x2f4a26 }), rr = DroneSim.rng(3);
-    const trees = new THREE.InstancedMesh(treeG, treeM, 260), m4 = new THREE.Matrix4();
-    for (let i = 0; i < 260; i++) { const a = rr() * Math.PI * 2, d = 120 + rr() * 180, h = 8 + rr() * 10, w = h * 0.35; m4.compose(new THREE.Vector3(Math.cos(a) * d, h / 2, Math.sin(a) * d), new THREE.Quaternion(), new THREE.Vector3(w, h, w)); trees.setMatrixAt(i, m4); }
-    scene.add(trees);
-    const houseM = new THREE.MeshLambertMaterial({ color: 0xb8a58a }), roofM = new THREE.MeshLambertMaterial({ color: 0x7a3b2e });
-    for (let i = 0; i < 8; i++) { const a = rr() * Math.PI * 2, d = 90 + rr() * 60, b = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 8), houseM); b.position.set(Math.cos(a) * d, 3, Math.sin(a) * d); b.rotation.y = rr() * 3; scene.add(b); const rf = new THREE.Mesh(new THREE.ConeGeometry(7.5, 3, 4), roofM); rf.position.set(b.position.x, 7.5, b.position.z); rf.rotation.y = b.rotation.y + Math.PI / 4; scene.add(rf); }
-    scene.add(new THREE.HemisphereLight(0xdfeaff, 0x55603e, 0.75)); const sun = new THREE.DirectionalLight(0xfff3df, 0.9); sun.position.set(-300, 500, 200); scene.add(sun);
+  // the speck's path: a slow arc across the upper sky, with a gentle swerve
+  const path = (t) => { const u = (t % 16) / 16; return { x: W * (0.08 + 0.84 * u), y: H * (0.42 - 0.22 * Math.sin(u * Math.PI) + 0.03 * Math.sin(u * 19)) }; };
+  let shown = null;
+  function frame(ms) {
+    const t = ms / 1000;
+    g.clearRect(0, 0, W, H);
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#b9cfe3'); sky.addColorStop(1, '#e8eff5'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    clouds.forEach((c) => { const x = (c.x + t * 6) % (W + 2 * c.r) - c.r, rg = g.createRadialGradient(x, c.y, 0, x, c.y, c.r); rg.addColorStop(0, 'rgba(255,255,255,' + c.a + ')'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(x - c.r, c.y - c.r, 2 * c.r, 2 * c.r); });
+    const p = path(t), lag = path(t - 0.12), ahead = path(t + 1);
+    // the speck itself: a few dark pixels, as a phone sees a drone far off
+    g.fillStyle = '#24303c'; g.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 1, 5, 3); g.fillRect(Math.round(p.x) - 4, Math.round(p.y) - 2, 2, 1); g.fillRect(Math.round(p.x) + 3, Math.round(p.y) - 2, 2, 1);
+    // the box (corners only, as the tracker draws it), eased toward where the speck was a moment ago
+    shown = shown ? { x: shown.x + (lag.x - shown.x) * 0.25, y: shown.y + (lag.y - shown.y) * 0.25 } : lag;
+    const b = 16, l = 6; g.strokeStyle = '#e8a317'; g.lineWidth = 2.5; g.beginPath();
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { const cx = shown.x + sx * b, cy = shown.y + sy * b; g.moveTo(cx, cy - sy * l); g.lineTo(cx, cy); g.lineTo(cx - sx * l, cy); }); g.stroke();
+    // the line and ring to where it will be in a second
+    const dx = ahead.x - shown.x, dy = ahead.y - shown.y, len = Math.hypot(dx, dy) || 1;
+    g.strokeStyle = '#23845a'; g.lineWidth = 2; g.beginPath(); g.moveTo(shown.x + dx / len * (b + 4), shown.y + dy / len * (b + 4)); g.lineTo(ahead.x - dx / len * 9, ahead.y - dy / len * 9); g.stroke();
+    g.beginPath(); g.arc(ahead.x, ahead.y, 9, 0, Math.PI * 2); g.stroke();
+    if (!still) requestAnimationFrame(frame);
   }
-
-  // ================= the picture, as the phone's camera takes it =================
-  const pic = $('pic'), pg = pic.getContext('2d', { willReadFrequently: true }), over = $('over'), og = over.getContext('2d');
-  // (the tracker reads the camera's shape from a video's own fields: the picture here is given the same fields)
-  Object.assign(pic, { videoWidth: W, videoHeight: H, readyState: 4 });
-  let model = null;
-  const NOISE = +new URLSearchParams(location.search).get('noise') || 0, noiseR = DroneSim.rng(77); /* (?noise=4: camera grain, 4 of 255 typical) */
-  const box3 = new THREE.Box3(), corner = new THREE.Vector3();
-  const drawnPx = () => { box3.setFromObject(model.group); let x1 = 1e9, x2 = -1e9, y1 = 1e9, y2 = -1e9; for (let i = 0; i < 8; i++) { corner.set(i & 1 ? box3.max.x : box3.min.x, i & 2 ? box3.max.y : box3.min.y, i & 4 ? box3.max.z : box3.min.z).project(cam); x1 = Math.min(x1, corner.x); x2 = Math.max(x2, corner.x); y1 = Math.min(y1, corner.y); y2 = Math.max(y2, corner.y); } return Math.max((x2 - x1) * W / 2, (y2 - y1) * H / 2); }; /* (how wide it is drawn, in pixels: its box seen from here, so a bird side-on is small) */
-  function takePicture(frames, headQ) { // frames: target states across the exposure (oldest first), drawn over one another
-    cam.quaternion.copy(headQ);
-    frames.forEach((st, i) => { model.pose(st); renderer.render(scene, cam); pg.globalAlpha = 1 / (i + 1); pg.drawImage(renderer.domElement, 0, 0); });
-    pg.globalAlpha = 1;
-    if (NOISE > 0) { const im = pg.getImageData(0, 0, W, H), d = im.data; for (let i = 0; i < d.length; i += 4) { const n = NOISE * (noiseR() + noiseR() + noiseR() - 1.5) * 2; d[i] += n; d[i + 1] += n; d[i + 2] += n; } pg.putImageData(im, 0, 0); } /* (camera grain: the same in red, green and blue, about NOISE of 255 either way) */
-  }
-
-  // ================= the phone's recogniser (loaded once) =================
-  const T = VRE.things({ key: 'droneSimThings', min: spec.tracker.minScore, detMin: 0.2 });
-  say('Getting the recogniser (about 7 MB)...');
-  const ok = await T.load(); if (!ok) { say('The recogniser did not load: ' + T.err); window.__drone = { ready: false, err: T.err }; return; }
-  const det = T.detector(), headObj = new THREE.Object3D();
-
-  // the simulator's own sky finder (a yardstick): full-size picture, a 384-pixel square round where the target should be
-  // when it is being followed, else the sky above the horizon; small sharp spots much darker than the sky round them
-  function skyFind(x0, y0, w, h, horizonY) {
-    const img = pg.getImageData(x0, y0, w, h).data, L = new Float32Array(w * h), S2 = new Float64Array((w + 1) * (h + 1)), R = 12;
-    for (let i = 0, n = w * h; i < n; i++) L[i] = 0.3 * img[i * 4] + 0.59 * img[i * 4 + 1] + 0.11 * img[i * 4 + 2];
-    for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += L[y * w + x]; S2[(y + 1) * (w + 1) + x + 1] = S2[y * (w + 1) + x + 1] + row; } }
-    const mean = (x, y) => { const a = Math.max(0, x - R), b = Math.max(0, y - R), c = Math.min(w, x + R + 1), d = Math.min(h, y + R + 1); return (S2[d * (w + 1) + c] - S2[b * (w + 1) + c] - S2[d * (w + 1) + a] + S2[b * (w + 1) + a]) / ((c - a) * (d - b)); };
-    const cells = new Map(), CELL = 8, DARK = 30;
-    for (let y = 0; y < h; y++) { if (y0 + y > horizonY) break; for (let x = 0; x < w; x++) { const l = L[y * w + x], m = mean(x, y); if (m > 110 && m - l > DARK) { const k = ((y / CELL) | 0) * 10000 + ((x / CELL) | 0); let c = cells.get(k); if (!c) cells.set(k, (c = { n: 0, dark: 0, x1: 1e9, y1: 1e9, x2: -1, y2: -1 })); c.n++; c.dark = Math.max(c.dark, m - l); c.x1 = Math.min(c.x1, x); c.y1 = Math.min(c.y1, y); c.x2 = Math.max(c.x2, x); c.y2 = Math.max(c.y2, y); } } }
-    const blobs = [], seen = new Set();
-    cells.forEach((c, k) => { if (seen.has(k)) return; const b = { n: 0, dark: 0, x1: 1e9, y1: 1e9, x2: -1, y2: -1 }, todo = [k]; seen.add(k);
-      while (todo.length) { const q = todo.pop(), cc = cells.get(q); b.n += cc.n; b.dark = Math.max(b.dark, cc.dark); b.x1 = Math.min(b.x1, cc.x1); b.y1 = Math.min(b.y1, cc.y1); b.x2 = Math.max(b.x2, cc.x2); b.y2 = Math.max(b.y2, cc.y2);
-        for (const dk of [1, -1, 10000, -10000, 10001, 9999, -10001, -9999]) { const nk = q + dk; if (cells.has(nk) && !seen.has(nk)) { seen.add(nk); todo.push(nk); } } }
-      if (b.n >= 2 && b.x2 - b.x1 < 60 && b.y2 - b.y1 < 60) blobs.push(b); });
-    blobs.sort((a, b) => b.dark * Math.sqrt(b.n) - a.dark * Math.sqrt(a.n));
-    return blobs.slice(0, 3).map((b) => { const bw = (b.x2 - b.x1 + 2) / W, bh = (b.y2 - b.y1 + 2) / H, x = (x0 + b.x1 - 1) / W, y = (y0 + b.y1 - 1) / H; return { name: 'drone?', score: +Math.min(0.95, 0.5 + b.dark / 120).toFixed(2), x, y, w: bw, h: bh, cx: x + bw / 2, cy: y + bh / 2 }; });
-  }
-
-  // ================= one flight of one target, followed one way =================
-  const dirTo = (p) => new THREE.Vector3(p[0] - EYE.x, p[1] - EYE.y, p[2] - EYE.z).normalize();
-  const headQOf = (yaw, pitch) => new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
-  let clock = 1000, savedCal = null, savedBT = null; // (one clock for every flight: the recogniser must be asked at ever later times)
-  async function fly(tid, plan, method, seed, show) {
-    const tg = spec.targets[tid], spec2 = Object.assign({}, tg, { wind: spec.wind });
-    const sim = tg.kind === 'quad' ? DroneSim.make(spec2, plan, seed) : DroneSim.makeWing(spec2, plan, seed);
-    const dur = tg.kind === 'quad' ? DroneSim.PLANS[plan].dur : sim.dur, FPS = PH.fps, DT = 1 / FPS, SUB = 8, r = DroneSim.rng(seed * 7 + 1);
-    if (model) scene.remove(model.group); model = TargetModels.build(THREE, tg); scene.add(model.group);
-    const hist = [], heads = [], leadChecks = [];
-    const st = { rows: [], sightErr: [], falseAt: [], looks: 0, seen: 0, right: 0, falses: 0, byPx: {}, shown: 0, frames: 0, nowErr: [], leadErr: [], losses: 0, names: {}, lookMs: [] };
-    let yaw = 0, pitch = 0, trem = [0, 0], wasShown = false, f = 0, t = 0, now = 0, picInfo = null, picQ = null; const PICQ = new URLSearchParams(location.search).get('motionpicq') === '1', HEADLAG = new URLSearchParams(location.search).get('headlag') === '1', AUTO = new URLSearchParams(location.search).get('motionauto') === '1', SIGHTLAG = new URLSearchParams(location.search).get('sightlag') === '1', QS = new URLSearchParams(location.search), LEADK = QS.get('lead') === 'kalman'; /* (?motionpicq=1: the motion finder is given the head's turn when the picture was taken, not when it is looked at) */
-    { const d0 = dirTo(sim.p); yaw = Math.atan2(-d0.x, -d0.z); pitch = Math.asin(d0.y); }
-    const lat = Math.round(PH.latencyMs / 1000 * FPS), expN = Math.max(1, Math.round(PH.exposureMs / 4));
-    const TOLD = +new URLSearchParams(location.search).get('trackacross') || PH.toldAcross; /* (?trackacross=108: the tracker is told the lens's true width) */
-    const view = { across: TOLD, turn: 0, zoom: 1 }, k = 2 * Math.tan(TOLD * D / 2), asp = H / W;
-    const toPic = (dir, q) => { const v = dir.clone().applyQuaternion(q.clone().invert()); if (v.z > -0.05) return null; return [0.5 + (v.x / -v.z) / k, 0.5 - (v.y / -v.z) / (k * asp)]; };
-    // the picture is drawn at the moment the tracker looks at it, as the camera took it latency ago
-    const draw = () => {
-      const fi = Math.max(expN - 1, hist.length - 1 - lat), frames = []; for (let e = expN - 1; e >= 0; e--) frames.push(hist[fi - e]);
-      takePicture(frames, heads[fi]); picQ = heads[fi];
-      const tp = hist[fi], pw = new THREE.Vector3(tp.p[0], tp.p[1], tp.p[2]).project(cam), dist = Math.hypot(tp.p[0] - EYE.x, tp.p[1] - EYE.y, tp.p[2] - EYE.z);
-      const size = Math.max(tg.span, tg.length || 0), px = drawnPx(), inPic = pw.z < 1 && Math.abs(pw.x) < 1 && Math.abs(pw.y) < 1;
-      picInfo = { dir: dirTo(tp.p), dist, px, inPic, pp: inPic ? [(pw.x + 1) / 2, (1 - pw.y) / 2] : null, ang: size / dist };
-    };
-    let B = null;
-    const motionF = MotionFinder({ w: +new URLSearchParams(location.search).get('motionw') || 320, cal: new URLSearchParams(location.search).get('motionwarm') === '1' ? savedCal : null }); /* (?motionwarm=1: what an earlier flight learnt about the lens and delay is kept, as the phone would keep it) */
-    const realSpeck = VRE.speck({ w: +new URLSearchParams(location.search).get('speckw') || 320 }); /* (as the home makes it since 2.96.0; ?speckw=160 as it was) */
-    const finder = method === 'speck' ? { look: (v, ms, near) => { draw(); const out = realSpeck.look(v, ms, near); st.lookMs.push(realSpeck.ms); return out; }, get ms() { return realSpeck.ms; } }
-      : method === 'motion' ? { look: (v, ms, near) => { draw(); const out = motionF.look(v, ms, near, { headAt: AUTO ? (m2) => heads[Math.max(0, Math.min(heads.length - 1, Math.round((m2 - clock) / 1000 * FPS)))] : null, q: PICQ && picQ ? picQ : headObj.quaternion, across: +new URLSearchParams(location.search).get('motionacross') || PH.toldAcross, aspect: H / W }); st.lookMs.push(motionF.ms); return out; }, get ms() { return motionF.ms; } }
-      : method === 'sky' ? { look: () => { draw(); const t0 = performance.now(), S = 384, now2 = now / 1000, guess = B.k.n && B.k.age(now2) < 1.2 ? toPic(B.k.at(now2), headObj.quaternion) : null;
-          const horizonY = H / 2 + Math.tan(pitch) / Math.tan(vfov * D / 2) * H / 2 + 0.01 * H;
-          const out = guess ? skyFind(Math.max(0, Math.min(W - S, Math.round(guess[0] * W - S / 2))), Math.max(0, Math.min(H - S, Math.round(guess[1] * H - S / 2))), S, S, horizonY) : skyFind(0, 0, W, H, horizonY);
-          st.lookMs.push(performance.now() - t0); return out; }, ms: 0 } : null;
-    T.use({ detectForVideo: (v, ts) => { draw(); const t0 = performance.now(), res = det.detectForVideo(v, ts); st.lookMs.push(performance.now() - t0); return res; } });
-    if (method === 'birdtrack') {
-      // the standalone library (birdtrack.js), seen through the same few fields the measuring below reads from VR Portal's tracker
-      const REC = QS.get('btrec') === '1'; /* (?btrec=1: the phone's object recogniser runs too, its boxes given to BirdTrack as an outside method) */
-      const bt = BirdTrack.create({ spots: QS.get('btspots') !== '0', width: +QS.get('btw') || 640, stills: QS.get('btstills') !== '0', faintSightings: QS.get('btfaint') !== '0', across: PH.toldAcross, aspect: H / W, lead: spec.tracker.lead, q: +QS.get('leadq') || 0.005, tau: +QS.get('leadtau') || 4, sigmaDeg: +QS.get('leadsig') || 0.4 });
-      if (savedBT) bt.calibration = savedBT; if (QS.get('btcal')) { const c = QS.get('btcal').split(','); bt.calibration = { across: +c[0], delayMs: +c[1], learnt: true }; } /* (?btcal=108,70: start from a calibration) */ let lastLook = -1e9, prim = null, primHits = 0; const toV = (d) => new THREE.Vector3(d[0], d[1], d[2]);
-      const pick = (ms) => { const ts = bt.targets(ms); return (prim != null && ts.find((x) => x.id === prim)) || ts[0] || null; };
-      B = { looks: 0, seen: 0, lead: spec.tracker.lead, bt, stop() {}, k: {
-          get n() { return prim != null && pick(now) ? 1 : 0; }, at(t) { const d = prim != null ? bt.at(prim, t * 1000) : null; return d ? toV(d) : new THREE.Vector3(0, 0, -1); },
-          age(t) { const x = pick(t * 1000); return x ? x.age : 1e9; }, past() { const x = pick(now); return x ? [toV(bt.at(x.id, now - x.age * 1000))] : []; } },
-        update(nowMs) { bt.head(nowMs, heads[heads.length - 1]); if (nowMs - lastLook >= 250) { lastLook = nowMs; B.looks++; draw(); let extra = null; if (REC) { const res = det.detectForVideo(pic, nowMs); extra = ((res && res.detections) || []).map((d) => { const bb = d.boundingBox, c = d.categories && d.categories[0]; return bb && c ? { cx: (bb.originX + bb.width / 2) / W, cy: (bb.originY + bb.height / 2) / H, w: bb.width / W, h: bb.height / H, score: c.score, name: c.categoryName } : null; }).filter(Boolean); }
-          const tf0 = performance.now(), ts = bt.frame(pic, nowMs, extra); st.lookMs.push(performance.now() - tf0); const truthP = picInfo.dir, tolP = Math.max(1.5 * D, 2 * picInfo.ang), per = {}; ['motion', 'spots', 'still', 'external'].forEach((m) => { const mine = bt.rawSightings.filter((q) => q.method === m); if (!mine.length && !(m === 'motion' || (m === 'spots' && QS.get('btspots') !== '0') || (m === 'external' && REC))) return; let best = null; mine.forEach((q) => { const a = new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(truthP); if (best == null || a < best) best = a; }); per[m] = { n: mine.length, hit: best != null && best < tolP && picInfo.inPic ? 1 : 0, err: best != null && best < tolP ? +(best / D).toFixed(3) : null, falses: mine.filter((q) => new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(truthP) >= tolP).length }; }); /* (each method on its own, this look: did it see the target, how far off, how many other things) */
-          B.info = { per, seen: bt.sightings.map((q) => +(q.dir ? new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(picInfo.dir) / D : -1).toFixed(2) + (q.moved ? 'm' : 's')).join(' '), tracks: bt.tracks.map((k) => k.hits).join(' '), cal: bt.calibration.delayMs }; const x = pick(nowMs); if (x) { if (x.id !== prim) { prim = x.id; primHits = 0; } if (x.hits > primHits) { primHits = x.hits; B.seen++; } } else prim = null; }
-          const x = pick(nowMs); return x && x.age <= 1.2 ? x : null; } };
-    } else {
-    B = VRE.birds({ scene: new THREE.Scene(), camera: headObj, things: T, speck: finder, lead: spec.tracker.lead });
-    B.setFollow(method === 'recogniser' ? 'any' : 'drones'); B.start();
-    }
-    if (LEADK && method !== 'birdtrack') B.k = KalmanLead({ q: +QS.get('leadq') || 0.05, tau: +QS.get('leadtau') || 0.8, sigmaDeg: +QS.get('leadsig') || 0.2 }); /* (?lead=kalman: the centre-and-vectors path-follower, lead.js) */
-    if (SIGHTLAG && method !== 'birdtrack') { const take = B.take; B.take = (list, t, view) => take(list, t - PH.latencyMs / 1000, view); }
-    const LOG = QS.get('log') === '1' && method !== 'birdtrack', logS = [], logT = []; if (LOG) { const take2 = B.take; B.take = (list, t, view) => { const pk = take2(list, t, view); if (pk) logS.push([+t.toFixed(4), +pk.dir.x.toFixed(6), +pk.dir.y.toFixed(6), +pk.dir.z.toFixed(6), pk.th.score, +(pk.wide || 0).toFixed(5)]); return pk; }; } /* (?log=1: every sighting the tracker took, and the true path, for replaying path-followers offline) */ /* (?sightlag=1: each sighting is stamped with the time the picture was taken) */
-    for (f = 0; f * DT < dur; f++) {
-      t = f * DT;
-      for (let s = 0; s < SUB; s++) sim.step(DT / SUB);
-      hist.push({ p: sim.p.slice(), up: sim.up.slice(), fwd: sim.fwd ? sim.fwd.slice() : null, yaw: sim.yaw, flap: sim.flap, flapping: sim.flapping });
-      // the wearer turns their head toward where they saw it a reaction time ago, no faster than they can, with a small tremor
-      const seen = hist[Math.max(0, hist.length - 1 - Math.round(HO.reactionS * FPS))], dv = dirTo(seen.p), wy = Math.atan2(-dv.x, -dv.z), wp = Math.asin(dv.y);
-      const maxStep = HO.maxTurnDegS * D * DT, dy = ((wy - yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-      yaw += Math.max(-maxStep, Math.min(maxStep, dy * 0.15)); pitch += Math.max(-maxStep, Math.min(maxStep, (wp - pitch) * 0.15));
-      for (let i = 0; i < 2; i++) trem[i] += -trem[i] * 2 * DT + HO.tremorDeg * D * 0.6 * Math.sqrt(DT) * DroneSim.gauss(r);
-      const headQ = headQOf(yaw + trem[0], pitch + trem[1]); heads.push(headQ); headObj.quaternion.copy(HEADLAG ? heads[Math.max(0, heads.length - 1 - lat)] : headQ); headObj.updateMatrixWorld(); /* (?headlag=1: the tracker is given the head's turn when the picture was taken, not now) */
-      now = clock + t * 1000;
-      if (f <= lat + expN) continue;
-      // the bird tile's own tracker, each picture, exactly as the home calls it
-      const looks0 = B.looks, seen0 = B.seen, tgt = B.update(now, pic, view);
-      if (B.looks !== looks0 && picInfo) { st.looks++; const band = picInfo.px < 4 ? 'under 4 px' : picInfo.px < 8 ? '4 to 8 px' : picInfo.px < 16 ? '8 to 16 px' : picInfo.px < 32 ? '16 to 32 px' : '32 px or more'; const bb = st.byPx[band] || (st.byPx[band] = { looks: 0, found: 0 }); if (picInfo.inPic) bb.looks++;
-        (T.list || []).forEach((th) => (st.names[th.name] = (st.names[th.name] || 0) + 1));
-        if (B.seen !== seen0) { st.seen++; const past = B.k.past(), last = past[past.length - 1], off = last.angleTo(picInfo.dir); if (off < Math.max(1.5 * D, 2 * picInfo.ang)) { st.right++; st.sightErr.push(off / D); if (picInfo.inPic) bb.found++; } else { st.falses++; if (st.falseAt.length < 12) { const pp2 = toPic(last, headObj.quaternion); st.falseAt.push({ patches: method === 'motion' && motionF.last ? motionF.last.list.map((q) => [+q.cx.toFixed(3), +q.cy.toFixed(3)]) : null, maskN: method === 'motion' && motionF.last ? motionF.last.mask.reduce((a, v) => a + (v ? 1 : 0), 0) : null, t: +t.toFixed(2), at: pp2 && pp2.map((v) => +v.toFixed(3)), truth: picInfo.pp && picInfo.pp.map((v) => +v.toFixed(3)) }); } } }
-        { // the physics of this look, for the error analysis: how far, how big, how fast it and the head were turning, how hard it was turning, how far off the middle
-          const n = hist.length - 1, dN = dirTo(hist[n].p), wT = n > 0 ? dN.angleTo(dirTo(hist[n - 1].p)) * FPS / D : 0, wH = n > 0 ? heads[n].angleTo(heads[n - 1]) * FPS / D : 0;
-          let aPerp = 0; if (n > 1) { const ax = (hist[n].p[0] - 2 * hist[n - 1].p[0] + hist[n - 2].p[0]) * FPS * FPS, ay = (hist[n].p[1] - 2 * hist[n - 1].p[1] + hist[n - 2].p[1]) * FPS * FPS, az = (hist[n].p[2] - 2 * hist[n - 1].p[2] + hist[n - 2].p[2]) * FPS * FPS, al = ax * dN.x + ay * dN.y + az * dN.z; aPerp = Math.hypot(ax - al * dN.x, ay - al * dN.y, az - al * dN.z); }
-          const fwd0 = new THREE.Vector3(0, 0, -1).applyQuaternion(heads[n]), row = { t: +t.toFixed(2), dist: +picInfo.dist.toFixed(1), px: +picInfo.px.toFixed(2), off: +(fwd0.angleTo(dN) / D).toFixed(1), wT: +wT.toFixed(2), wH: +wH.toFixed(2), aPerp: +aPerp.toFixed(2), inPic: picInfo.inPic };
-          if (B.seen !== seen0) { const past = B.k.past(), o2 = past[past.length - 1].angleTo(picInfo.dir); row.kind = o2 < Math.max(1.5 * D, 2 * picInfo.ang) ? 'right' : 'false'; row.sightErr = +(o2 / D).toFixed(3);
-            // the same error as an arrow, in the picture's own frame (degrees across and up), with the two things that push it: where the target was off the
-            // middle of the picture (ox, oy), and how far the head turned between the picture and the look (hx, hy)
-            const qi = (picQ || heads[n]).clone().invert(), ang = (u) => { const c = u.clone().applyQuaternion(qi); return [Math.atan2(c.x, -c.z) / D, Math.atan2(c.y, Math.hypot(c.x, c.z)) / D]; };
-            const tr = ang(picInfo.dir), sg = ang(past[past.length - 1]), hd = ang(new THREE.Vector3(0, 0, -1).applyQuaternion(heads[n]));
-            row.ex = +(sg[0] - tr[0]).toFixed(3); row.ey = +(sg[1] - tr[1]).toFixed(3); row.ox = +tr[0].toFixed(3); row.oy = +tr[1].toFixed(3); row.hx = +hd[0].toFixed(3); row.hy = +hd[1].toFixed(3); }
-          if (tgt) row.nowErr = +(B.k.at(now / 1000).angleTo(dirTo(sim.p)) / D).toFixed(3);
-          if (B.info) row.bt = B.info; st.rows.push(row); }
-        if (show && f % 2 === 0) { og.clearRect(0, 0, W, H); og.lineWidth = 3; const pp = picInfo.pp; if (pp) { og.strokeStyle = '#5dff7a'; og.beginPath(); og.arc(pp[0] * W, pp[1] * H, Math.max(10, picInfo.px), 0, 7); og.stroke(); }
-          if (B.k.n) { const a = toPic(B.k.at(now / 1000), headQ), b = toPic(B.k.at(now / 1000 + B.lead), headQ); if (a) { og.strokeStyle = '#ffc94a'; og.strokeRect(a[0] * W - 14, a[1] * H - 14, 28, 28); } if (b) { og.strokeStyle = '#9dffb0'; og.beginPath(); og.arc(b[0] * W, b[1] * H, 9, 0, 7); og.stroke(); } }
-          if (method === 'motion' && motionF.last && motionF.last.mask) { const L = motionF.last; og.fillStyle = '#ff3355'; for (let i = 0; i < L.W * L.H; i++) if (L.mask[i]) og.fillRect((i % L.W) * W / L.W, ((i / L.W) | 0) * H / L.H, Math.max(2, W / L.W), Math.max(2, H / L.H)); } /* (red: what the motion finder saw get darker) */
-          og.fillStyle = '#fff'; og.font = '22px system-ui'; og.fillText(tg.name + ' · ' + plan + ' · ' + method + ' · ' + t.toFixed(1) + ' s · ' + picInfo.dist.toFixed(0) + ' m · ' + picInfo.px.toFixed(1) + ' px', 16, 30);
-          await new Promise((res) => requestAnimationFrame(res)); } }
-      // what the wearer is shown at this moment, against where it really is
-      if (LOG) { const tr = dirTo(sim.p); logT.push(+(now / 1000).toFixed(4), +tr.x.toFixed(6), +tr.y.toFixed(6), +tr.z.toFixed(6)); }
-      if (t >= 1) { const truth = dirTo(sim.p), shown = !!tgt; st.frames++;
-        if (shown) { st.shown++; st.nowErr.push(B.k.at(now / 1000).angleTo(truth) / D); leadChecks.push({ at: now / 1000 + B.lead, dir: B.k.at(now / 1000 + B.lead).clone() }); }
-        if (wasShown && !shown) st.losses++; wasShown = shown;
-        while (leadChecks.length && leadChecks[0].at <= now / 1000 + 1e-9) st.leadErr.push(leadChecks.shift().dir.angleTo(truth) / D); }
-    }
-    B.stop(); T.use(det); if (method === 'birdtrack' && B.bt.calibration.learnt) savedBT = B.bt.calibration; if (method === 'motion' && motionF.cal && motionF.cal.pairs >= 6) savedCal = Object.assign({}, motionF.cal); clock += (dur + 5) * 1000;
-    const pick = (a, q) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(1); };
-    return { target: tid, plan, method, seed, dur: +dur.toFixed(1), falseAt: st.falseAt, looks: st.looks, seen: st.seen, right: st.right, falses: st.falses, byPx: st.byPx, names: st.names,
-      shownPct: Math.round(100 * st.shown / Math.max(1, st.frames)), losses: st.losses, lookMs: pick(st.lookMs, 0.5),
-      log: LOG ? { sight: logS, truth: logT } : undefined, btCal: method === 'birdtrack' ? B.bt.calibration : undefined, rows: st.rows, motionCal: method === 'motion' && motionF.cal ? Object.assign({}, motionF.cal) : null, sightErrMed: pick(st.sightErr, 0.5), sightErr90: pick(st.sightErr, 0.9), nowErrMed: pick(st.nowErr, 0.5), nowErr90: pick(st.nowErr, 0.9), leadErrMed: pick(st.leadErr, 0.5), leadErr90: pick(st.leadErr, 0.9) };
-  }
-
-  // the shapes, side by side, close up (to look at them)
-  function gallery() {
-    const ids = Object.keys(spec.targets), saved = [];
-    if (model) scene.remove(model.group);
-    ids.forEach((id, i) => { const tg = spec.targets[id], m = TargetModels.build(THREE, tg), sz = Math.max(tg.span, tg.length || 0), x = (i - (ids.length - 1) / 2) * 1.25;
-      m.group.scale.setScalar(1 / sz); m.pose({ p: [x, 3.2, -4.2], up: [0, 0.6, 0.8], fwd: [0, 0.8, -0.6], flap: 1.2, flapping: true }); scene.add(m.group); saved.push(m); });
-    cam.quaternion.copy(headQOf(0, 15 * D)); renderer.render(scene, cam); pg.drawImage(renderer.domElement, 0, 0); og.clearRect(0, 0, W, H);
-    og.fillStyle = '#fff'; og.font = '18px system-ui'; ids.forEach((id, i) => { const v = new THREE.Vector3((i - (ids.length - 1) / 2) * 1.25, 3.2 - 0.62 - (i % 2) * 0.22, -4.2).project(cam); /* (every other name lower, so long names do not run into each other) */ og.textAlign = 'center'; og.fillText(spec.targets[id].name.replace(/ \(.*/, ''), (v.x + 1) / 2 * W, (1 - v.y) / 2 * H); });
-    og.textAlign = 'left'; og.fillText('Shapes shown the same size here; in the simulator each is its real size.', 16, H - 20);
-    saved.forEach((m) => scene.remove(m.group)); model = null; return ids.length;
-  }
-
-  // ================= every target, every flight, every way =================
-  const results = [];
-  async function runAll(o) {
-    o = o || {}; results.length = 0; window.__drone.done = false;
-    const ids = o.targets || Object.keys(spec.targets), methods = o.methods || spec.methods, seeds = o.seeds || [1];
-    for (const id of ids) for (const pl of (o.flights || spec.targets[id].flights)) for (const m of methods) for (const sd of seeds) {
-      say('Flying: ' + spec.targets[id].name + ', ' + pl + ', ' + m); results.push(await fly(id, pl, m, sd, o.show !== false)); }
-    say('Done: ' + results.length + ' flights.'); window.__drone.done = true; return results;
-  }
-  window.__drone = { ready: true, done: false, results, fly, runAll, gallery, spec,
-    // (for checking by hand: a picture of one target at a place, the head looking straight at it)
-    _shot(id, p, at) { if (model) scene.remove(model.group); model = TargetModels.build(THREE, spec.targets[id]); scene.add(model.group); const d = dirTo(at || p);
-      takePicture([{ p, up: [0, 1, 0], fwd: [1, 0, 0], yaw: 0, flap: 1, flapping: true }], headQOf(Math.atan2(-d.x, -d.z), Math.asin(d.y))); return pic; } };
-  say('Ready.');
-  $('go').onclick = () => runAll(); $('gal').onclick = () => gallery();
+  size(); window.addEventListener('resize', () => { size(); if (still) frame(6000); });
+  if (still) frame(6000); else requestAnimationFrame(frame);
 })();
 </script>
 </body>

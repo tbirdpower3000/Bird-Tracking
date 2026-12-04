@@ -1,5 +1,5 @@
 // The world the phone looks at (world.js): ground, trees, houses, lights and a sky that can be changed. Used by the
-// training-picture maker (data.html); the simulator (index.html) draws the same world with one sky.
+// training-picture maker (data.html); the simulator (simulator.html) draws the same world with one sky.
 //   const Wd = BirdWorld.build(THREE, scene, { seed })
 //   Wd.setSky(kind, seed)   kind: 'clear' | 'deep' | 'overcast' | 'hazy' | 'sunset'
 //   Wd.setLight(level)      0.5 (dull) to 1.3 (bright sun)

@@ -1,6 +1,6 @@
 {
   "about": "Every target, every flight, each way of following, played in a real browser on the graphics card with the game-sim tool. From this folder: node <game-sim>/scripts/sim.cjs sim-drone.json --root . ; then node summarise.cjs <its output>. To try a change to VR Portal's engine before it is pushed, serve the folder above (--root ..) with the url /bird-tracking/?engine=local. Page options: ?sky=deep (a deep blue sky), ?speckw=160 (the speck finder as it was before VR Portal 2.96.0).",
-  "url": "/",
+  "url": "/simulator.html",
   "ready": "window.__drone && (window.__drone.ready || window.__drone.err)",
   "viewport": [
     1400,
