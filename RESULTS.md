@@ -12,6 +12,9 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 | BirdTrack 0.2.0 (first try) | 2026-12-04 | 48 (2,3) | 29.1% (27.6 to 30.5) | 8.0 (7.1 to 8.9) | 0.60 | 6.8 | 26 |
 | BirdTrack 0.2.0 | 2026-12-04 | 48 (2,3) | 27.4% (26.0 to 28.8) | 0.0 (0.0 to 0.1) | 0.20 | 2.6 | 33 |
 | BirdTrack 0.3.0 | 2026-12-04 | 48 (2,3) | 45.9% (44.3 to 47.4) | 0.0 (0.0 to 0.1) | 0.25 | 2.9 | 33 |
+| BirdTrack 0.4.0, motion only | 2026-12-04 | 48 (2,3) | 45.9% (44.3 to 47.4) | 0.0 (0.0 to 0.1) | 0.25 | 2.9 | 34 |
+| BirdTrack 0.4.0, motion + spots | 2026-12-04 | 48 (2,3) | 51.3% (49.7 to 52.9) | 0.1 (0.0 to 0.3) | 0.20 | 1.9 | 34 |
+| BirdTrack 0.4.0, motion + spots + recogniser | 2026-12-04 | 48 (2,3) | 51.8% (50.2 to 53.4) | 0.4 (0.2 to 0.6) | 0.20 | 2.1 | 22 |
 
 ## Change from the run before
 
@@ -22,6 +25,9 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 | BirdTrack 0.2.0 (first try) | BirdTrack 0.1.0 | 48 | better: +8.60 (+1.29 to +16.45) | worse: +6.92 (+5.19 to +8.78) | worse: +7.68 (+3.73 to +12.02) | no clear change: +2.31 (-2.03 to +7.04) |
 | BirdTrack 0.2.0 | BirdTrack 0.2.0 (first try) | 48 | no clear change: -1.22 (-3.20 to +0.65) | better: -6.92 (-8.78 to -5.19) | better: -6.67 (-10.72 to -3.20) | better: -4.47 (-8.22 to -1.34) |
 | BirdTrack 0.3.0 | BirdTrack 0.2.0 | 48 | better: +19.90 (+12.09 to +28.88) | no clear change: +0.00 (+0.00 to +0.00) | no clear change: +0.09 (-0.01 to +0.22) | no clear change: +0.18 (-0.82 to +1.25) |
+| BirdTrack 0.4.0, motion only | BirdTrack 0.3.0 | 48 | no clear change: +0.00 (+0.00 to +0.00) | no clear change: +0.00 (+0.00 to +0.00) | no clear change: +0.00 (+0.00 to +0.00) | no clear change: +0.00 (+0.00 to +0.00) |
+| BirdTrack 0.4.0, motion + spots | BirdTrack 0.4.0, motion only | 48 | better: +5.69 (+3.05 to +8.65) | no clear change: +0.17 (+0.00 to +0.50) | better: -0.15 (-0.27 to -0.05) | better: -2.82 (-5.21 to -0.92) |
+| BirdTrack 0.4.0, motion + spots + recogniser | BirdTrack 0.4.0, motion + spots | 48 | better: +0.75 (+0.16 to +1.51) | no clear change: +0.02 (-0.41 to +0.35) | worse: +0.01 (+0.00 to +0.03) | worse: +0.25 (+0.02 to +0.55) |
 
 ## Right sightings by target
 
@@ -33,6 +39,9 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 | BirdTrack 0.2.0 (first try) | 53% | 48% | 11% | 29% | 29% | 31% | 37% |
 | BirdTrack 0.2.0 | 45% | 47% | 9% | 28% | 30% | 33% | 34% |
 | BirdTrack 0.3.0 | 66% | 63% | 19% | 52% | 54% | 66% | 53% |
+| BirdTrack 0.4.0, motion only | 66% | 63% | 19% | 52% | 54% | 66% | 53% |
+| BirdTrack 0.4.0, motion + spots | 80% | 71% | 22% | 60% | 57% | 68% | 59% |
+| BirdTrack 0.4.0, motion + spots + recogniser | 81% | 71% | 22% | 62% | 58% | 68% | 59% |
 
 ## What each run changed
 
@@ -42,3 +51,6 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 - **BirdTrack 0.2.0 (first try)**: Picture at 640, faint sightings, still things, lens-mark rule; lining-up allowance left at one pixel (half the angle): treeline false sightings.
 - **BirdTrack 0.2.0**: The lining-up allowance kept at the same angle (two pixels at 640).
 - **BirdTrack 0.3.0**: Matching windows scaled to speed (40 deg/s while new), scored as a share of the window, believed targets first, lost targets taken back; lens-mark rule made stricter.
+- **BirdTrack 0.4.0, motion only**: 0.4.0 with the spot finder off (the methods of 0.3.0).
+- **BirdTrack 0.4.0, motion + spots**: The motion finder and the spot finder at once, sightings merged; a spot-only target believed once it has moved 1 degree.
+- **BirdTrack 0.4.0, motion + spots + recogniser**: Also the phone's object recogniser (MediaPipe EfficientDet-Lite0), its boxes given as an outside method with their names.

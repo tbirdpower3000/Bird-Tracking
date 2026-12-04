@@ -4,6 +4,8 @@
  *   const bt = BirdTrack.create({ across: 100, aspect: 9 / 16, lead: 1 })
  *   bt.head(timeMs, q)         the camera's turn at a moment, as a quaternion {x, y, z, w} (from the phone's motion
  *                              sensor or a headset), as often as it is known. The camera looks along -z, x right, y up.
+ *   bt.frame(picture, timeMs, extra)  extra (0.4.0): an outside recogniser's sightings of this picture, if any,
+ *                              [{ cx, cy, w, h, score, name }] in parts of the picture; they are merged with the tracker's own.
  *   bt.frame(picture, timeMs)  a camera picture as it arrives: a video, a canvas or an image in a browser, or anywhere
  *                              { width, height, data } with one brightness (0..255) or four (RGBA) values a pixel.
  *                              Gives the targets (below).
@@ -39,6 +41,11 @@
  *     even though it never moved (a hovering drone). Options stills and faintSightings turn 7 and 8 off.
  *     Faint sightings and still things count only above the horizon (minElevation, 2 degrees): the camera's turn says
  *     which way is up (y up). Ordinary moving sightings count anywhere.
+ * 11. Several methods at once (0.4.0): the motion finder, a spot finder (every small dark spot on plain sky, moving or
+ *     not) and any outside recogniser's boxes (frame's extra). Sightings of the same thing by more than one are merged
+ *     (place from the most precise, surer, named), count twice towards belief, and each target says which methods saw it
+ *     (methods) and what it was called most (name). A target seen by the spot finder alone is believed once it has moved
+ *     1 degree in the sky. Option spots turns the spot finder off.
  * 10. Matching (0.3.0): each target's window grows with how far it can have gone (its speed, or any plausible speed up
  *     to maxRate degrees a second while it is new); pairs are scored as a share of the window; believed targets choose
  *     first; a target lost in the last 2 s takes back a sighting just where it should be.
@@ -204,8 +211,8 @@
 
   // ---------- the tracker: pictures in, targets out ----------
   function create(o) {
-    o = Object.assign({ maxRate: 40, minElevation: 2, stills: true, faintSightings: true, across: 100, aspect: 9 / 16, delayMs: 0, width: 640, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
-    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = [], stills = [], lost = []; let nextId = 1, lastPic = null, lastSeen = [];
+    o = Object.assign({ spots: true, maxRate: 40, minElevation: 2, stills: true, faintSightings: true, across: 100, aspect: 9 / 16, delayMs: 0, width: 640, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
+    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = [], stills = [], lost = []; let nextId = 1, lastPic = null, lastSeen = [], lastRaw = [];
     // a mark on the lens: 6 sightings at the very same place in the picture (within half a pixel of 640) while the camera
     // turned more than 5 degrees. A target followed steadily by a head also stays nearly still in the picture, but a
     // person's following wanders by a pixel or more; a mark does not move at all. (A looser rule, 1.5 pixels over 3
@@ -213,29 +220,41 @@
     const onLens = (k) => { const P = k.pics; if (P.length < 2) return false; let spread = 0, turn = 0;
       for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { spread = Math.max(spread, Math.hypot(P[i][0] - P[j][0], (P[i][1] - P[j][1]) * o.aspect)); turn = Math.max(turn, angle(P[i][2], P[j][2])); }
       return spread < 0.5 / 640 && turn > (P.length < 6 ? 1.5 : 5) * D; }; /* (until 6 sightings, one that has not moved at all in the picture waits; at 6 it is a mark) */
-    const ok = (k) => k.hits >= k.need && (!k.faintBorn || k.f.innov < 0.6 * D) && !onLens(k); /* (a target born of faint sightings is believed only once its path is steady) */
-    const note = (k, d, fwd) => { k.pics.push([d.s.cx, d.s.cy, fwd]); if (k.pics.length > 8) k.pics.shift(); };
+    const ok = (k) => k.hits >= k.need && (!k.faintBorn || k.f.innov < 0.6 * D) && !onLens(k) && (!k.spotBorn || k.moved >= 1 * D); /* (a target born of the spot finder alone is believed only once it has moved 1 degree in the sky: a dark spot that never moves is a still thing, for the still-things rule) */
+    const tally = (k, d) => { k.hits += d.methods.length > 1 ? 2 : 1; d.methods.forEach((m) => (k.methods[m] = (k.methods[m] || 0) + 1)); if (d.s.name) k.names[d.s.name] = (k.names[d.s.name] || 0) + 1; if (k.firstDir) k.moved = Math.max(k.moved || 0, angle(k.firstDir, d.dir)); if (d.s.still && k.spotBorn) { k.spotBorn = false; k.need = Math.min(k.need, k.hits); } }; /* (a still thing, shown to stay put in the sky while the camera turned, is believed though it never moved) */ /* (two methods agreeing count twice) */ /* (a target born of faint sightings is believed only once its path is steady) */
+    const note = (k, d, fwd) => { const pos = d.spotPos || [d.s.cx, d.s.cy]; k.pics.push([pos[0], pos[1], fwd]); /* (the spot finder's place when it has one: whole pixels, so a mark on the lens shows as exactly still) */ if (k.pics.length > 8) k.pics.shift(); };
     const across = () => finder.cal.across, delay = () => finder.cal.delayMs;
     const bt = {
       head(t, q) { heads.push(t, q); },
-      frame(src, t) {
+      frame(src, t, extra) {
         const pic = shrink(src); if (!pic) return bt.targets(t); lastPic = pic;
         const tp = t - delay(), qp = heads.at(tp), ts = tp / 1000;
         const near = tracks.filter((k) => ok(k) && ts - k.f.last < o.coast).map((k) => picFromDir(k.f.at(ts), qp, across(), o.aspect)).filter(Boolean);
         const seen = finder.look(pic, t, (m) => heads.at(m), o.aspect, near);
-        const qNow = heads.at(t - delay()), sky = Math.sin(o.minElevation * D), dets = seen.map((s) => ({ s, dir: dirFromPic(s.cx, s.cy, qNow, across(), o.aspect) })).filter((d) => !d.s.faint || d.dir[1] > sky); lastSeen = dets; /* (faint sightings only above the horizon: on the ground and the treeline a finer picture shows texture that shimmers) */
+        const qNow = heads.at(t - delay()), sky = Math.sin(o.minElevation * D), raw = seen.map((s) => ({ s, dir: dirFromPic(s.cx, s.cy, qNow, across(), o.aspect), methods: ['motion'] })).filter((d) => !d.s.faint || d.dir[1] > sky);
+        const spotList = o.stills || o.spots ? finder.spots(pic) : []; /* (faint sightings only above the horizon: on the ground and the treeline a finer picture shows texture that shimmers) */
         // still things: a small dark spot that stays at one place in the sky while the camera turns is in the world (a mark on
         // the lens turns with the camera, so it does not stay put in the sky); after 4 sightings over 0.75 s, with the
         // camera turned enough to move it across the picture, it is a sighting even though it did not move
         if (o.stills) {
-          finder.spots(pic).forEach((sp) => { const dir = dirFromPic(sp.cx, sp.cy, qNow, across(), o.aspect);
-            if (dir[1] <= sky || dets.some((d) => angle(d.dir, dir) < 1 * D)) return; /* (above the horizon only: tree tops, roofs and the grass are fixed in the world too) */
+          spotList.forEach((sp) => { const dir = dirFromPic(sp.cx, sp.cy, qNow, across(), o.aspect);
+            if (dir[1] <= sky || raw.some((d) => angle(d.dir, dir) < 1 * D)) return; /* (above the horizon only: tree tops, roofs and the grass are fixed in the world too) */
             let st = null, best = 0.6 * D; stills.forEach((c) => { const a = angle(c.dir, dir); if (a < best && c.lastT < ts) { best = a; st = c; } });
             if (!st) { stills.push({ dir, n: 1, firstT: ts, lastT: ts, x1: sp.cx, x2: sp.cx, y1: sp.cy, y2: sp.cy, c: sp.contrast }); return; }
             st.n++; st.lastT = ts; st.x1 = Math.min(st.x1, sp.cx); st.x2 = Math.max(st.x2, sp.cx); st.y1 = Math.min(st.y1, sp.cy); st.y2 = Math.max(st.y2, sp.cy);
-            if (st.n >= 4 && ts - st.firstT >= 0.75 && Math.max(st.x2 - st.x1, (st.y2 - st.y1) * o.aspect) >= 6 / 320) dets.push({ s: { cx: sp.cx, cy: sp.cy, w: sp.w, h: sp.h, score: 0.6, moved: false, still: true }, dir }); });
+            if (st.n >= 4 && ts - st.firstT >= 0.75 && Math.max(st.x2 - st.x1, (st.y2 - st.y1) * o.aspect) >= 6 / 320) raw.push({ s: { cx: sp.cx, cy: sp.cy, w: sp.w, h: sp.h, score: 0.6, moved: false, still: true }, dir, methods: ['still'] }); });
           for (let i = stills.length - 1; i >= 0; i--) if (ts - stills[i].lastT > 1) stills.splice(i, 1);
         }
+        // the spot finder (0.4.0): every small sharp dark spot with plain sky round it, above the horizon, moving or not
+        if (o.spots) spotList.forEach((sp) => { const dir = dirFromPic(sp.cx, sp.cy, qNow, across(), o.aspect); if (dir[1] > sky) raw.push({ s: { cx: sp.cx, cy: sp.cy, w: sp.w, h: sp.h, score: Math.min(0.8, 0.4 + sp.contrast / 150), moved: false, spot: true }, dir, methods: ['spots'] }); });
+        // an outside recogniser's sightings of this picture (0.4.0): { cx, cy, w, h, score, name } in parts of the picture
+        (extra || []).forEach((x) => { if (!(x.score >= (o.extraMin || 0.3))) return; raw.push({ s: { cx: x.cx, cy: x.cy, w: x.w || 0.01, h: x.h || 0.01, score: x.score, external: true, name: x.name || '' }, dir: dirFromPic(x.cx, x.cy, qNow, across(), o.aspect), methods: ['external'] }); });
+        // several methods seeing the same thing (within half a degree, or within the outside box): one sighting, its place
+        // from the most precise (motion, then a still or a spot, then the outside box), surer for the agreement, and named
+        const dets = []; lastRaw = raw.map((d) => ({ dir: d.dir, method: d.methods[0], score: d.s.score, name: d.s.name || '' }));
+        raw.forEach((d) => { const m = dets.find((e) => angle(e.dir, d.dir) < Math.max(0.5 * D, (d.s.external ? Math.max(d.s.w, d.s.h) * across() * D / 2 : 0))); if (!m) { dets.push(d); return; }
+          d.methods.forEach((x) => { if (m.methods.indexOf(x) < 0) m.methods.push(x); }); if (d.s.spot || d.s.still) m.spotPos = [d.s.cx, d.s.cy]; m.s = Object.assign({}, m.s, { score: 1 - (1 - m.s.score) * (1 - d.s.score), name: m.s.name || d.s.name || '', still: m.s.still || d.s.still, faint: m.s.faint && d.s.faint }); });
+        lastSeen = dets;
         // each sighting to the nearest target that expects it (nearest pairs first), within its gate
         // matching sightings to targets (0.3.0). Each target has a window: its base (gateDeg), how far it can have gone since
         // it was last seen (its own speed once known, 1.5 times over; any plausible speed, maxRate, while it has fewer than 3
@@ -248,15 +267,15 @@
           tracks.forEach((k, ki) => { if (usedK.has(ki) || !trackOk(k)) return; const p = k.f.at(ts); if (!p) return; const g = windowOf(k);
             dets.forEach((d, di) => { if (usedD.has(di) || !detOk(d)) return; const a = angle(p, d.dir); if (a < g) pairs.push([a / g, ki, di]); }); });
           pairs.sort((p, q) => p[0] - q[0]);
-          pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); k.hits++; k.size = Math.max(d.s.w, d.s.h); const v = k.f.vectors(ts).velocity; k.speed = Math.hypot(v.across, v.up); }); };
+          pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); tally(k, d); k.size = Math.max(d.s.w, d.s.h); const v = k.f.vectors(ts).velocity; k.speed = Math.hypot(v.across, v.up); }); };
         match((k) => ok(k), (d) => !d.s.faint);
         match(() => true, () => true);
         // a sighting no target claims: a target lost in the last 2 s that should be just there takes it back (its name and
         // its history kept); otherwise it starts a new target
-        dets.forEach((d, di) => { if (usedD.has(di) || !(d.s.moved || d.s.still) || tracks.length >= o.maxTargets * 4) return;
+        dets.forEach((d, di) => { if (usedD.has(di) || !(d.s.moved || d.s.still || d.s.spot || d.s.external) || tracks.length >= o.maxTargets * 4) return;
           let back = null, bestScore = 1; lost.forEach((k, li) => { if (ts - k.f.last > 2) return; const p = k.f.at(ts); if (!p) return; const sc = angle(p, d.dir) / (windowOf(k) * 1.5); if (sc < bestScore) { bestScore = sc; back = li; } });
-          if (back != null) { const k = lost.splice(back, 1)[0]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); k.hits++; tracks.push(k); usedD.add(di); return; }
-          const f = Follower(o); f.see(ts, d.dir, d.s.score); const k = { id: nextId++, f, hits: 1, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0, faintBorn: !!d.s.faint, need: o.confirm + (d.s.faint ? 2 : 0) - (d.s.still ? o.confirm - 1 : 0), pics: [] }; note(k, d, fwd); tracks.push(k); });
+          if (back != null) { const k = lost.splice(back, 1)[0]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); tally(k, d); tracks.push(k); usedD.add(di); return; }
+          const f = Follower(o); f.see(ts, d.dir, d.s.score); const onlySpot = d.methods.length === 1 && d.methods[0] === 'spots', k = { id: nextId++, f, hits: 0, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0, faintBorn: !!d.s.faint, spotBorn: onlySpot, firstDir: d.dir, need: o.confirm + (d.s.faint ? 2 : 0) + (onlySpot ? 1 : 0) - (d.s.still ? o.confirm - 1 : 0), pics: [], methods: {}, names: {} }; note(k, d, fwd); tally(k, d); tracks.push(k); });
         for (let i = lost.length - 1; i >= 0; i--) if (ts - lost[i].f.last > 2) lost.splice(i, 1);
         for (let i = tracks.length - 1; i >= 0; i--) if (ts - tracks[i].f.last > (ok(tracks[i]) ? o.coast : 0.6)) { const k = tracks.splice(i, 1)[0]; if (ok(k)) lost.push(k); }
         return bt.targets(t);
@@ -265,7 +284,7 @@
         const ts = t / 1000;
         return tracks.filter((k) => ok(k) && ts - k.f.last <= o.coast).sort((a, b) => b.hits - a.hits).slice(0, o.maxTargets).map((k) => {
           const v = k.f.vectors(ts), sp = Math.hypot(v.velocity.across, v.velocity.up);
-          return { id: k.id, dir: k.f.at(ts), ahead: k.f.at(ts + o.lead), velocity: v.velocity, acceleration: v.acceleration, speed: sp, hits: k.hits, age: ts - k.f.last, size: k.size, sure: Math.min(1, k.hits / 8) * (ts - k.f.last < 0.35 ? 1 : 0.5) };
+          return { id: k.id, dir: k.f.at(ts), ahead: k.f.at(ts + o.lead), velocity: v.velocity, acceleration: v.acceleration, speed: sp, hits: k.hits, age: ts - k.f.last, size: k.size, methods: Object.assign({}, k.methods), name: Object.keys(k.names).sort((a, b) => k.names[b] - k.names[a])[0] || '', sure: Math.min(1, k.hits / 8) * (ts - k.f.last < 0.35 ? 1 : 0.5) };
         });
       },
       at(id, t) { const k = tracks.find((x) => x.id === id); return k ? k.f.at(t / 1000) : null; }, /* (where target id is judged to be at any moment, now or ahead) */
@@ -274,9 +293,10 @@
       set calibration(c) { finder.restore(c); },
       get picture() { return lastPic; },
       get sightings() { return lastSeen.map((d) => ({ dir: d.dir, cx: d.s.cx, cy: d.s.cy, score: d.s.score, moved: d.s.moved })); }, /* (the last picture's raw sightings, for checking) */
+      get rawSightings() { return lastRaw.slice(); }, /* (each method's own sightings of the last picture, before they were merged: { dir, method, score, name }) */
       get tracks() { return tracks.map((k) => ({ id: k.id, hits: k.hits, last: k.f.last })); },
     };
     return bt;
   }
-  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.3.0' };
+  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.4.0' };
 });

@@ -89,12 +89,12 @@ function play(opts, dotAt, dotR, lensMark, camAt, secs) {
 const camTurn = (t) => qYaw(5 + 12 * t + 5 * Math.sin(t * 4));
 { // a dot 3 pixels across (0.24 degrees) crossing at 10 degrees a second
   const tiny = (t) => { const a = (-6 - 10 * t) * D, e = 16 * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
-  const fine = play({}, tiny, 0.12, false, camTurn, 4), coarse = play({ width: 320, faintSightings: false, stills: false }, tiny, 0.12, false, camTurn, 4); /* (the dot's radius in degrees) */
+  const fine = play({}, tiny, 0.12, false, camTurn, 4), coarse = play({ width: 320, faintSightings: false, stills: false, spots: false }, tiny, 0.12, false, camTurn, 4); /* (the dot's radius in degrees) */
   ok('a dot 3 pixels across is followed with the picture at 640 (0.2.0)', fine.found >= 8, fine.found + ' of 16 looks, error ' + (fine.med == null ? '-' : fine.med.toFixed(2)));
   ok('and was not, at 320 without faint sightings (as 0.1.0)', coarse.found <= 2, coarse.found + ' of 16'); }
 { // a dot that stays put in the sky (hovering) while the camera turns
   const hover = () => { const a = -12 * D, e = 14 * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
-  const r = play({}, hover, 0.3, false, (t) => qYaw(-4 + 10 * Math.sin(t * 1.5)), 5), r0 = play({ stills: false }, hover, 0.3, false, (t) => qYaw(-4 + 10 * Math.sin(t * 1.5)), 5);
+  const r = play({}, hover, 0.3, false, (t) => qYaw(-4 + 10 * Math.sin(t * 1.5)), 5), r0 = play({ stills: false, spots: false }, hover, 0.3, false, (t) => qYaw(-4 + 10 * Math.sin(t * 1.5)), 5);
   ok('a hovering dot is found and followed once the head has turned', r.found >= 8 && r.med < 0.5, r.found + ' of 20 looks, error ' + (r.med == null ? '-' : r.med.toFixed(2)));
   ok('and was never found without the still-things rule', r0.found === 0, r0.found); }
 { // a mark on the lens (and no dot): the camera turns; the mark never becomes a target
@@ -117,5 +117,17 @@ const sky = (azDeg, elDeg) => { const a = azDeg * D, e = elDeg * D; return [Math
     if (tg.length === 2) { both++; const near = (f) => tg.reduce((b, x) => (ang(x.dir, f(t)) < ang(b.dir, f(t)) ? x : b)); const a = near(A).id, b = near(B2).id;
       if (idA == null) { idA = a; idB = b; } else if (a !== idA || b !== idB) swaps++; } }
   ok('two dots that cross keep their own names', both >= 6 && swaps === 0 && idA !== idB, both + ' looks with both, ' + swaps + ' swaps'); }
+
+// 11, 12, 13 (BirdTrack 0.4.0): several methods at once
+{ const cam = (t) => qYaw(4 + 8 * t + 3 * Math.sin(t * 3)), dot = (t) => sky(-10 + 12 * t, 18), aspect = 9 / 16;
+  const run = (withPicture, withNames) => { const bt = BT.create({ across: ACROSS, aspect, delayMs: DELAY, learn: false }); let hm = 0, last = [];
+    for (let ms = 250; ms <= 3000; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, cam(hm / 1000)); const tp = (ms - DELAY) / 1000, p = BT.picFromDir(dot(tp), cam(tp), ACROSS, aspect);
+      const extra = withNames ? [{ cx: p.cx, cy: p.cy, w: 0.015, h: 0.015, score: 0.7, name: 'bird' }] : null;
+      last = bt.frame(twoDots(cam(tp), withPicture ? [dot(tp)] : []), ms, extra); }
+    return { last, err: last.length ? ang(last[0].dir, dot(3)) : null }; };
+  const a = run(true, false), b = run(true, true), c = run(false, true);
+  ok('a dot seen by the motion finder and the spot finder: one target, seen by both', a.last.length === 1 && a.last[0].methods.motion > 0 && a.last[0].methods.spots > 0, a.last.length && JSON.stringify(a.last[0].methods));
+  ok('with an outside recogniser calling it a bird: the target is named bird, seen by all three', b.last.length === 1 && b.last[0].name === 'bird' && b.last[0].methods.external > 0, b.last.length && b.last[0].name + ' ' + JSON.stringify(b.last[0].methods));
+  ok('with only the outside recogniser boxes (nothing in the picture): still one target, followed within 1 degree', c.last.length === 1 && c.err < 1, c.last.length + ' targets, error ' + (c.err == null ? '-' : c.err.toFixed(2))); }
 
 console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

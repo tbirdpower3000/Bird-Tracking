@@ -123,6 +123,19 @@ also holds a hovering drone, which the speck finder never finds. It only works w
 how wide the lens is, and how the head was turned when the picture was taken, which is about 60 ms before the page
 sees it. Both would have to be measured on the phone before it could replace the speck finder.
 
+## Several methods at once
+
+Version 0.4.0 runs the motion finder and a spot finder together, and takes the boxes of any outside recogniser
+(`bt.frame(picture, time, extra)`). Sightings of the same thing by more than one method are merged and count for more.
+Each target reports which methods saw it and what it was called. On the 48 test flights, motion and spots together
+found the target in 51% of looks, against 46% for motion alone, with 0.1 false sightings per 100 looks.
+
+`python methods.py <run output>` measures each method on its own inside such a run, by target model: how often it saw
+the target, how far off, and its false sightings. See [METHODS.md](METHODS.md):
+- The spot finder sees quadcopters best: 81–85% of looks, against 60% for motion alone.
+- It is the most precise (0.14 degrees) and reported no false sightings.
+- The phone's own object recogniser saw the target in under 1% of looks: these targets are too small for it.
+
 ## Results, run by run
 
 Every test run is kept with `python track.py add <run output> --name "<name>" --note "<what changed>"`. That keeps a
