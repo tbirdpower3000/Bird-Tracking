@@ -123,6 +123,13 @@ also holds a hovering drone, which the speck finder never finds. It only works w
 how wide the lens is, and how the head was turned when the picture was taken, which is about 60 ms before the page
 sees it. Both would have to be measured on the phone before it could replace the speck finder.
 
+## Results, run by run
+
+Every test run is kept with `python track.py add <run output> --name "<name>" --note "<what changed>"`. That keeps a
+small summary in `results/runs/` and rewrites [RESULTS.md](RESULTS.md): every run, and the change from the run before,
+measured flight by flight on the flights both share, with a 95% range. `python track.py compare "<run A>" "<run B>"`
+compares any two runs.
+
 ## Error analysis
 
 `analyse.py` turns runs into statistics and a physics error budget. The findings are in
