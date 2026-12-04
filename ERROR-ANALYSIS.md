@@ -112,3 +112,37 @@ The improved tracker finds the most: 21.2 more points of right sightings than to
 +16.6 to +26.0). The library is the most accurate, and in 48 flights it never followed something that was not there.
 It finds fewer, because it waits for 3 sightings before it believes a target. It cannot be compared with the others on
 the error-as-an-arrow table: it reports its own smoothed position, not each raw sighting.
+
+## 5. BirdTrack 0.2.0: a finer picture, faint sightings, and still things
+
+These changes followed the first two recommendations in [RESEARCH.md](RESEARCH.md), measured on the same 48 test
+flights (seeds 2 and 3):
+- the picture is shrunk to 640 values across, not 320;
+- faint changes count as sightings, but a target that starts from them must keep a steady path;
+- a still dark spot that stays put in the sky while the camera turns starts a target;
+- a target that stays at one place in the picture while the camera turns is a mark on the lens.
+
+| | 0.1.0 | 0.2.0 |
+|---|---|---|
+| Right sightings | 22.1% (20.8 to 23.5) | 27.4% (26.0 to 28.8) |
+| False per 100 looks | 0.0 | 0.0 |
+| Box error now (median) | 0.28 degrees | 0.15 degrees |
+| Ring 1 s ahead (median of flights) | 3.7 degrees | 2.6 degrees |
+| Time a look takes, desktop | | 33 ms |
+
+Flight by flight, right sightings rose by 7.4 points, but the 95% range (+0.1 to +15.5) only just clears zero and the
+Wilcoxon test does not confirm it (p = 0.17). The gain in accuracy is clear: the box error fell by 0.71 degrees, with a
+95% range of 0.35 to 1.15. By target, finds went up for the cross-wing drone (0% to 9%), the larger quadcopter (18% to
+28%) and the pigeon (21% to 33%). They went down for the gull (56% to 47%).
+
+Two lessons from the way there:
+- **The allowance must be the same angle at every width.** At 640, the first version gave 8 false sightings per 100
+  looks. They came from the treeline, because the misalignment allowed when lining pictures up was still one pixel,
+  which is half the angle at 640. Allowing two pixels at 640 removed every one of them. Turning off faint sightings or
+  still things made no difference to them.
+- **A hovering drone needs the head to turn.** In the simulator the person looks straight at the hovering drone and
+  barely turns their head, so a thing fixed in the sky cannot be told from a mark on the lens. None of the hovering
+  flights found it. In the checks, where the camera turns by 10 degrees, it is found in 17 of 20 looks. In use: look
+  around a little.
+
+The cost is the open question. 33 ms a look on the desktop may be 100 ms or more on a phone.

@@ -67,4 +67,38 @@ function picture(q, dot) {
   let hm = 0; for (let ms = 250; ms <= 3000; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, qYaw(20 * hm / 1000)); any += bt.frame(picture(qYaw(20 * (ms - 60) / 1000), null), ms).length; }
   ok('a plain textured sky with the camera turning: no targets', any === 0, any); }
 
+// 6, 7, 8 (BirdTrack 0.2.0): a tiny dot, a hovering dot, and a mark on the lens, in full-size pictures (1280 by 720)
+function bigPicture(q, dot, dotR, lensMark) {
+  const W1 = 1280, H1 = 720, data = new Uint8Array(W1 * H1);
+  for (let y = 0; y < H1; y++) for (let x = 0; x < W1; x++) {
+    const d = BT.dirFromPic((x + 0.5) / W1, (y + 0.5) / H1, q, ACROSS, H1 / W1), az = Math.atan2(d[0], -d[2]), el = Math.asin(d[1]);
+    let l = 170 + 30 * Math.sin(az * 9) * Math.cos(el * 7) + 25 * Math.sin(az * 23 + el * 11) + (el < 0.02 ? -90 : 0);
+    if (dot && ang(d, dot) < dotR) l = 40;
+    if (lensMark && Math.hypot(x - 900, y - 200) < 4) l = 50; // (a mark on the lens: the same place in every picture)
+    data[y * W1 + x] = Math.max(0, Math.min(255, l));
+  }
+  return { width: W1, height: H1, data };
+}
+function play(opts, dotAt, dotR, lensMark, camAt, secs) {
+  const bt = BT.create(Object.assign({ across: ACROSS, aspect: 9 / 16, delayMs: DELAY, learn: false }, opts)); let hm = 0, found = 0, errs = [], ids = new Set(), last = [];
+  for (let ms = 250; ms <= secs * 1000; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, camAt(hm / 1000));
+    const tp = (ms - DELAY) / 1000; last = bt.frame(bigPicture(camAt(tp), dotAt ? dotAt(tp) : null, dotR, lensMark), ms);
+    last.forEach((t) => ids.add(t.id)); if (dotAt && last.length) { found++; errs.push(ang(last[0].dir, dotAt(ms / 1000))); } }
+  errs.sort((a, b) => a - b); return { found, med: errs.length ? errs[errs.length >> 1] : null, ids: ids.size, last: last.length };
+}
+const camTurn = (t) => qYaw(5 + 12 * t + 5 * Math.sin(t * 4));
+{ // a dot 3 pixels across (0.24 degrees) crossing at 10 degrees a second
+  const tiny = (t) => { const a = (-6 - 10 * t) * D, e = 16 * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
+  const fine = play({}, tiny, 0.12, false, camTurn, 4), coarse = play({ width: 320, faintSightings: false, stills: false }, tiny, 0.12, false, camTurn, 4); /* (the dot's radius in degrees) */
+  ok('a dot 3 pixels across is followed with the picture at 640 (0.2.0)', fine.found >= 8, fine.found + ' of 16 looks, error ' + (fine.med == null ? '-' : fine.med.toFixed(2)));
+  ok('and was not, at 320 without faint sightings (as 0.1.0)', coarse.found <= 2, coarse.found + ' of 16'); }
+{ // a dot that stays put in the sky (hovering) while the camera turns
+  const hover = () => { const a = -12 * D, e = 14 * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
+  const r = play({}, hover, 0.3, false, (t) => qYaw(-4 + 10 * Math.sin(t * 1.5)), 5), r0 = play({ stills: false }, hover, 0.3, false, (t) => qYaw(-4 + 10 * Math.sin(t * 1.5)), 5);
+  ok('a hovering dot is found and followed once the head has turned', r.found >= 8 && r.med < 0.5, r.found + ' of 20 looks, error ' + (r.med == null ? '-' : r.med.toFixed(2)));
+  ok('and was never found without the still-things rule', r0.found === 0, r0.found); }
+{ // a mark on the lens (and no dot): the camera turns; the mark never becomes a target
+  const r = play({}, null, 0, true, camTurn, 4);
+  ok('a mark on the lens never becomes a target', r.ids === 0, r.ids + ' targets'); }
+
 console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

@@ -32,6 +32,17 @@
  *     cloud's rim): the pair that lines the pictures up best is learnt. The delay shows only when the turning speed
  *     changes (at a steady speed the turn between two pictures is the same whatever the delay); a head's turning does.
  *  6. A dark spot where a target is expected is kept even if it did not move, so a hovering drone, once found, is held.
+ *  7. Faint changes (half the usual darkening) are sightings too; a target that starts from them is believed only after
+ *     5 sightings on a steady path (its sightings fall within 0.6 degrees of where it expected them).
+ *  8. Still things: a small sharp dark spot with plain sky round it that stays at one place in the sky for 4 looks over
+ *     0.75 s while the camera turns (so it crosses the picture) is in the world, not on the lens: it starts a target
+ *     even though it never moved (a hovering drone). Options stills and faintSightings turn 7 and 8 off.
+ *     Faint sightings and still things count only above the horizon (minElevation, 2 degrees): the camera's turn says
+ *     which way is up (y up). Ordinary moving sightings count anywhere.
+ *  9. A mark on the lens: a target whose sightings stay at the very same place in the picture while the camera turns is
+ *     on the lens, not in the sky, and is never believed.
+ * The picture is shrunk to 640 values across by default (width): a 4-pixel target is then a quarter of a value, not a
+ * sixteenth, and still stands out.
  */
 (function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.BirdTrack = factory(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
@@ -86,10 +97,10 @@
 
   // ---------- the motion finder, with the lens and delay learnt from the pictures ----------
   function MotionFinder(o) {
-    const DARKER = o.darker || 20, EDGE = o.edge || 30, AREA_MAX = o.areaMax || 60, MAX = 8;
+    const DARKER = o.darker || 20, FAINT = o.faint || (o.faintSightings === false ? DARKER : 10), EDGE = o.edge || 30, AREA_MAX = o.areaMax || 60, MAX = 12;
     const LAGS = [], ACROSS = []; for (let l = 0; l <= 150; l += 10) LAGS.push(l); for (let a = 90; a <= 124; a += 2) ACROSS.push(a);
     const CAL_MIN = 6, score = new Float64Array(LAGS.length * ACROSS.length), cal = { across: o.across, delayMs: o.delayMs || 0, learnt: false, pairs: 0 };
-    let prev = null, prevT = 0, mask = null, stack = null, W = 0, H = 0;
+    let prev = null, prevT = 0, mask = null, diff = null, stack = null, sumI = null, W = 0, H = 0;
     const samp = new Int32Array(1500);
     const bil = (img, x, y) => { const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * W + x0; return img[i] * (1 - fx) * (1 - fy) + img[i + 1] * fx * (1 - fy) + img[i + W] * (1 - fx) * fy + img[i + W + 1] * fx * fy; };
     const rel = (qc, qp) => qmat(qmul(qinv(qp), qc)); // a ray of this picture, in the last picture's camera
@@ -111,21 +122,21 @@
     function restore(saved) { if (!saved || !saved.learnt) return; const li = LAGS.indexOf(saved.delayMs), ai = ACROSS.indexOf(saved.across); if (li < 0 || ai < 0) return; score.fill(30); score[li * ACROSS.length + ai] = 0; Object.assign(cal, { across: saved.across, delayMs: saved.delayMs, learnt: true, pairs: CAL_MIN }); }
     function look(pic, t, headAt, aspect, near) {
       const cur = pic.lum, out = [];
-      if (W !== pic.W || H !== pic.H) { W = pic.W; H = pic.H; prev = null; mask = new Uint8Array(W * H); stack = new Int32Array(W * H); }
+      if (W !== pic.W || H !== pic.H) { W = pic.W; H = pic.H; prev = null; mask = new Uint8Array(W * H); diff = new Uint8Array(W * H); stack = new Int32Array(W * H); sumI = new Float64Array((W + 1) * (H + 1)); }
       if (prev && o.learn !== false) learn(cur, t, headAt, aspect);
       if (prev) {
-        const k = camK(cal.across), R = rel(headAt(t - cal.delayMs), headAt(prevT - cal.delayMs)); let n = 0; mask.fill(0);
+        const k = camK(cal.across), R = rel(headAt(t - cal.delayMs), headAt(prevT - cal.delayMs)), NB = Math.max(1, Math.round(W / 320)); let n = 0; mask.fill(0); /* (NB: how far round the lined-up place the last picture is searched; the same angle, 1 pixel of 320, at any width) */
         for (let y = 1; y < H - 1; y++) { const ry = (0.5 - (y + 0.5) / H) * k * aspect;
           for (let x = 1; x < W - 1; x++) { const rx = ((x + 0.5) / W - 0.5) * k, ax = R[0] * rx + R[1] * ry - R[2], ay = R[3] * rx + R[4] * ry - R[5], az = R[6] * rx + R[7] * ry - R[8]; if (az > -1e-3) continue;
-            const ix = Math.round((ax / -az / k + 0.5) * W - 0.5), iy = Math.round((0.5 - ay / -az / (k * aspect)) * H - 0.5); if (ix < 1 || iy < 1 || ix >= W - 1 || iy >= H - 1) continue;
-            let lo = 255, hi = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const p = prev[(iy + dy) * W + ix + dx]; if (p < lo) lo = p; if (p > hi) hi = p; }
-            if (hi - lo > EDGE) continue; const i = y * W + x; if (lo - cur[i] > DARKER) { mask[i] = 1; n++; } } }
+            const ix = Math.round((ax / -az / k + 0.5) * W - 0.5), iy = Math.round((0.5 - ay / -az / (k * aspect)) * H - 0.5); if (ix < NB || iy < NB || ix >= W - NB || iy >= H - NB) continue;
+            let lo = 255, hi = 0; for (let dy = -NB; dy <= NB; dy++) for (let dx = -NB; dx <= NB; dx++) { const p = prev[(iy + dy) * W + ix + dx]; if (p < lo) lo = p; if (p > hi) hi = p; }
+            if (hi - lo > EDGE) continue; const i = y * W + x, dd = lo - cur[i]; if (dd > FAINT) { mask[i] = 1; diff[i] = dd; n++; } } }
         if (n) for (let i0 = 0; i0 < W * H && out.length < MAX; i0++) { if (mask[i0] !== 1) continue;
-          let sp = 0, a = 0, x1 = W, x2 = -1, y1 = H, y2 = -1, wx = 0, wy = 0, wt = 0; stack[sp++] = i0; mask[i0] = 2;
-          while (sp) { const i = stack[--sp], x = i % W, y = (i / W) | 0, w = 255 - cur[i]; a++; wx += (x + 0.5) * w; wy += (y + 0.5) * w; wt += w; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+          let sp = 0, a = 0, x1 = W, x2 = -1, y1 = H, y2 = -1, wx = 0, wy = 0, wt = 0, top = 0; stack[sp++] = i0; mask[i0] = 2;
+          while (sp) { const i = stack[--sp], x = i % W, y = (i / W) | 0, w = 255 - cur[i]; a++; if (diff[i] > top) top = diff[i]; wx += (x + 0.5) * w; wy += (y + 0.5) * w; wt += w; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
             for (const d of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) { const j = i + d; if (j >= 0 && j < W * H && mask[j] === 1) { mask[j] = 2; stack[sp++] = j; } } }
           if (a > AREA_MAX || wt <= 0) continue;
-          out.push({ cx: wx / wt / W, cy: wy / wt / H, w: (x2 - x1 + 1) / W, h: (y2 - y1 + 1) / H, score: Math.min(0.9, 0.45 + a * 0.03), moved: true }); }
+          out.push({ cx: wx / wt / W, cy: wy / wt / H, w: (x2 - x1 + 1) / W, h: (y2 - y1 + 1) / H, score: Math.min(0.9, 0.45 + a * 0.03) * (top > DARKER ? 1 : 0.6), moved: true, faint: top <= DARKER }); }
       }
       // a still dark spot with plain sky round it, where a target is expected: kept (a hovering drone)
       (near || []).forEach((nr) => { if (out.some((s) => Math.hypot((s.cx - nr.cx) * W, (s.cy - nr.cy) * H) < 6)) return;
@@ -137,7 +148,26 @@
         if (med >= 100 && dark >= 1 && dark <= 12 && !edge && med - best > 25) out.push({ cx: (bx + 0.5) / W, cy: (by + 0.5) / H, w: 2 / W, h: 2 / H, score: 0.5, moved: false }); });
       prev = cur.slice(); prevT = t; return out;
     }
-    return { look, cal, restore };
+    // small sharp dark spots with plain bright sky all round them, anywhere in the picture (moving or not); the tracker
+    // decides which are real by whether they stay put in the sky while the camera turns
+    function spots(pic) {
+      const cur = pic.lum, R = 4, R2 = 7, out = [], S = sumI, cnt = new Map();
+      for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += cur[y * W + x]; S[(y + 1) * (W + 1) + x + 1] = S[y * (W + 1) + x + 1] + row; } }
+      const box = (x, y, r) => { const a = Math.max(0, x - r), b = Math.max(0, y - r), c = Math.min(W, x + r + 1), d = Math.min(H, y + r + 1); return (S[d * (W + 1) + c] - S[b * (W + 1) + c] - S[d * (W + 1) + a] + S[b * (W + 1) + a]) / ((c - a) * (d - b)); };
+      for (let y = R2; y < H - R2 && out.length < 16; y++) for (let x = R2; x < W - R2 && out.length < 16; x++) {
+        const l = cur[y * W + x]; if (l > cur[y * W + x - 1] || l > cur[y * W + x + 1] || l > cur[(y - 1) * W + x] || l > cur[(y + 1) * W + x]) continue; // (the darkest of its neighbours)
+        const m = box(x, y, R2); if (m < 100 || m - l < 25) continue;
+        // plain round it: the ring of the 15 by 15 square outside the middle 7 by 7 has nothing much darker than the sky
+        let ok = true; for (let dy = -R2; dy <= R2 && ok; dy++) for (let dx = -R2; dx <= R2; dx++) { if (Math.abs(dx) <= R && Math.abs(dy) <= R) continue; if (cur[(y + dy) * W + x + dx] < m - 18) { ok = false; break; } }
+        if (!ok) continue;
+        let a = 0; for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) if (cur[(y + dy) * W + x + dx] < m - 18) a++;
+        if (a > 25) continue;
+        const key = ((y / 3) | 0) * 1000 + ((x / 3) | 0); if (cnt.has(key)) continue; cnt.set(key, 1);
+        out.push({ cx: (x + 0.5) / W, cy: (y + 0.5) / H, w: 3 / W, h: 3 / H, contrast: m - l });
+      }
+      return out;
+    }
+    return { look, spots, cal, restore };
   }
 
   // ---------- a target: its centre and two vectors from it, kept by a Kalman filter ----------
@@ -153,13 +183,13 @@
     const start = () => [[0, 0, 0], [[SIG * SIG, 0, 0], [0, (40 * D) ** 2, 0], [0, 0, (40 * D) ** 2]]];
     const along = (x, s) => x[0] + x[1] * s + x[2] * (s > 0 ? TAU * TAU * (s / TAU - 1 + Math.exp(-s / TAU)) : s * s / 2);
     const F = {
-      n: 0, last: -1e9,
+      n: 0, last: -1e9, innov: 0, /* (innov: how far its sightings fall from where it expected them, smoothed: small on a steady path) */
       see(t, d, score) {
         if (F.n && t <= F.last) return; const R = (SIG * SIG) / Math.max(0.2, score || 1);
         if (!X) { basis(d); const a = start(), b = start(); X = [a[0], b[0]]; P = [a[1], b[1]]; }
         else { if (Math.hypot(X[0][0], X[1][0]) > RECENTRE) { const c = round(X[0][0], X[1][0]), ah = round(X[0][0] + X[0][1] * 0.1, X[1][0] + X[1][1] * 0.1); basis(c); const fa = flat(ah) || [0, 0]; X = [[0, fa[0] / 0.1, X[0][2]], [0, fa[1] / 0.1, X[1][2]]]; }
           const dt = Math.max(1e-3, t - tLast), pu = predict(X[0], P[0], dt), pv = predict(X[1], P[1], dt), z = flat(d);
-          if (!z) { basis(d); const a = start(), b = start(); X = [a[0], b[0]]; P = [a[1], b[1]]; } else { const uu = update(pu[0], pu[1], z[0], R), vv = update(pv[0], pv[1], z[1], R); X = [uu[0], vv[0]]; P = [uu[1], vv[1]]; } }
+          if (!z) { basis(d); const a = start(), b = start(); X = [a[0], b[0]]; P = [a[1], b[1]]; } else { const uu = update(pu[0], pu[1], z[0], R), vv = update(pv[0], pv[1], z[1], R); X = [uu[0], vv[0]]; P = [uu[1], vv[1]]; const miss = Math.hypot(uu[2], vv[2]); F.innov = F.n > 1 ? 0.6 * F.innov + 0.4 * miss : miss; } }
         tLast = t; F.n++; F.last = t;
       },
       at(t) { if (!X) return null; const s = Math.max(-1.5, Math.min(4, t - tLast)); return round(along(X[0], s), along(X[1], s)); },
@@ -171,29 +201,49 @@
 
   // ---------- the tracker: pictures in, targets out ----------
   function create(o) {
-    o = Object.assign({ across: 100, aspect: 9 / 16, delayMs: 0, width: 320, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
-    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = []; let nextId = 1, lastPic = null, lastSeen = [];
+    o = Object.assign({ minElevation: 2, stills: true, faintSightings: true, across: 100, aspect: 9 / 16, delayMs: 0, width: 640, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
+    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = [], stills = []; let nextId = 1, lastPic = null, lastSeen = [];
+    // a mark on the lens: sightings at the very same place in the picture (within 1.5 pixels of 640) while the camera
+    // turned more than 1.5 degrees; something in the sky followed by a head wanders across the picture more than that
+    const onLens = (k) => { const P = k.pics; if (P.length < 3) return false; let spread = 0, turn = 0;
+      for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { spread = Math.max(spread, Math.hypot(P[i][0] - P[j][0], (P[i][1] - P[j][1]) * o.aspect)); turn = Math.max(turn, angle(P[i][2], P[j][2])); }
+      return spread < 1.5 / 640 && turn > 1.5 * D; };
+    const ok = (k) => k.hits >= k.need && (!k.faintBorn || k.f.innov < 0.6 * D) && !onLens(k); /* (a target born of faint sightings is believed only once its path is steady) */
+    const note = (k, d, fwd) => { k.pics.push([d.s.cx, d.s.cy, fwd]); if (k.pics.length > 6) k.pics.shift(); };
     const across = () => finder.cal.across, delay = () => finder.cal.delayMs;
     const bt = {
       head(t, q) { heads.push(t, q); },
       frame(src, t) {
         const pic = shrink(src); if (!pic) return bt.targets(t); lastPic = pic;
         const tp = t - delay(), qp = heads.at(tp), ts = tp / 1000;
-        const near = tracks.filter((k) => k.hits >= o.confirm && ts - k.f.last < o.coast).map((k) => picFromDir(k.f.at(ts), qp, across(), o.aspect)).filter(Boolean);
+        const near = tracks.filter((k) => ok(k) && ts - k.f.last < o.coast).map((k) => picFromDir(k.f.at(ts), qp, across(), o.aspect)).filter(Boolean);
         const seen = finder.look(pic, t, (m) => heads.at(m), o.aspect, near);
-        const qNow = heads.at(t - delay()), dets = seen.map((s) => ({ s, dir: dirFromPic(s.cx, s.cy, qNow, across(), o.aspect) })); lastSeen = dets;
+        const qNow = heads.at(t - delay()), sky = Math.sin(o.minElevation * D), dets = seen.map((s) => ({ s, dir: dirFromPic(s.cx, s.cy, qNow, across(), o.aspect) })).filter((d) => !d.s.faint || d.dir[1] > sky); lastSeen = dets; /* (faint sightings only above the horizon: on the ground and the treeline a finer picture shows texture that shimmers) */
+        // still things: a small dark spot that stays at one place in the sky while the camera turns is in the world (a mark on
+        // the lens turns with the camera, so it does not stay put in the sky); after 4 sightings over 0.75 s, with the
+        // camera turned enough to move it across the picture, it is a sighting even though it did not move
+        if (o.stills) {
+          finder.spots(pic).forEach((sp) => { const dir = dirFromPic(sp.cx, sp.cy, qNow, across(), o.aspect);
+            if (dir[1] <= sky || dets.some((d) => angle(d.dir, dir) < 1 * D)) return; /* (above the horizon only: tree tops, roofs and the grass are fixed in the world too) */
+            let st = null, best = 0.6 * D; stills.forEach((c) => { const a = angle(c.dir, dir); if (a < best && c.lastT < ts) { best = a; st = c; } });
+            if (!st) { stills.push({ dir, n: 1, firstT: ts, lastT: ts, x1: sp.cx, x2: sp.cx, y1: sp.cy, y2: sp.cy, c: sp.contrast }); return; }
+            st.n++; st.lastT = ts; st.x1 = Math.min(st.x1, sp.cx); st.x2 = Math.max(st.x2, sp.cx); st.y1 = Math.min(st.y1, sp.cy); st.y2 = Math.max(st.y2, sp.cy);
+            if (st.n >= 4 && ts - st.firstT >= 0.75 && Math.max(st.x2 - st.x1, (st.y2 - st.y1) * o.aspect) >= 6 / 320) dets.push({ s: { cx: sp.cx, cy: sp.cy, w: sp.w, h: sp.h, score: 0.6, moved: false, still: true }, dir }); });
+          for (let i = stills.length - 1; i >= 0; i--) if (ts - stills[i].lastT > 1) stills.splice(i, 1);
+        }
         // each sighting to the nearest target that expects it (nearest pairs first), within its gate
         const pairs = []; tracks.forEach((k, ki) => { const p = k.f.at(ts); if (!p) return; const gate = o.gateDeg * D + Math.min(20 * D, Math.hypot(k.speed || 0, 0) * D * Math.max(0.1, ts - k.f.last)) + 3 * k.f.spread();
           dets.forEach((d, di) => { const a = angle(p, d.dir); if (a < gate) pairs.push([a, ki, di]); }); });
         pairs.sort((p, q) => p[0] - q[0]); const usedK = new Set(), usedD = new Set();
-        pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; k.f.see(ts, d.dir, d.s.score); k.hits++; k.size = Math.max(d.s.w, d.s.h); k.speed = Math.hypot(k.f.vectors(ts).velocity.across, k.f.vectors(ts).velocity.up); });
-        dets.forEach((d, di) => { if (usedD.has(di) || !d.s.moved || tracks.length >= o.maxTargets * 3) return; const f = Follower(o); f.see(ts, d.dir, d.s.score); tracks.push({ id: nextId++, f, hits: 1, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0 }); });
-        for (let i = tracks.length - 1; i >= 0; i--) if (ts - tracks[i].f.last > (tracks[i].hits >= o.confirm ? o.coast : 0.6)) tracks.splice(i, 1);
+        const fwd = qrot(qNow, [0, 0, -1]);
+        pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; note(k, d, fwd); k.f.see(ts, d.dir, d.s.score); k.hits++; k.size = Math.max(d.s.w, d.s.h); k.speed = Math.hypot(k.f.vectors(ts).velocity.across, k.f.vectors(ts).velocity.up); });
+        dets.forEach((d, di) => { if (usedD.has(di) || !(d.s.moved || d.s.still) || tracks.length >= o.maxTargets * 4) return; const f = Follower(o); f.see(ts, d.dir, d.s.score); const k = { id: nextId++, f, hits: 1, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0, faintBorn: !!d.s.faint, need: o.confirm + (d.s.faint ? 2 : 0) - (d.s.still ? o.confirm - 1 : 0), pics: [] }; note(k, d, fwd); tracks.push(k); });
+        for (let i = tracks.length - 1; i >= 0; i--) if (ts - tracks[i].f.last > (ok(tracks[i]) ? o.coast : 0.6)) tracks.splice(i, 1);
         return bt.targets(t);
       },
       targets(t) {
         const ts = t / 1000;
-        return tracks.filter((k) => k.hits >= o.confirm && ts - k.f.last <= o.coast).sort((a, b) => b.hits - a.hits).slice(0, o.maxTargets).map((k) => {
+        return tracks.filter((k) => ok(k) && ts - k.f.last <= o.coast).sort((a, b) => b.hits - a.hits).slice(0, o.maxTargets).map((k) => {
           const v = k.f.vectors(ts), sp = Math.hypot(v.velocity.across, v.velocity.up);
           return { id: k.id, dir: k.f.at(ts), ahead: k.f.at(ts + o.lead), velocity: v.velocity, acceleration: v.acceleration, speed: sp, hits: k.hits, age: ts - k.f.last, size: k.size, sure: Math.min(1, k.hits / 8) * (ts - k.f.last < 0.35 ? 1 : 0.5) };
         });
@@ -208,5 +258,5 @@
     };
     return bt;
   }
-  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.1.0' };
+  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.2.0' };
 });

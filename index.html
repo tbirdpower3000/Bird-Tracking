@@ -145,13 +145,13 @@
     T.use({ detectForVideo: (v, ts) => { draw(); const t0 = performance.now(), res = det.detectForVideo(v, ts); st.lookMs.push(performance.now() - t0); return res; } });
     if (method === 'birdtrack') {
       // the standalone library (birdtrack.js), seen through the same few fields the measuring below reads from VR Portal's tracker
-      const bt = BirdTrack.create({ across: PH.toldAcross, aspect: H / W, lead: spec.tracker.lead, q: +QS.get('leadq') || 0.005, tau: +QS.get('leadtau') || 4, sigmaDeg: +QS.get('leadsig') || 0.4 });
+      const bt = BirdTrack.create({ width: +QS.get('btw') || 640, stills: QS.get('btstills') !== '0', faintSightings: QS.get('btfaint') !== '0', across: PH.toldAcross, aspect: H / W, lead: spec.tracker.lead, q: +QS.get('leadq') || 0.005, tau: +QS.get('leadtau') || 4, sigmaDeg: +QS.get('leadsig') || 0.4 });
       if (savedBT) bt.calibration = savedBT; let lastLook = -1e9, prim = null, primHits = 0; const toV = (d) => new THREE.Vector3(d[0], d[1], d[2]);
       const pick = (ms) => { const ts = bt.targets(ms); return (prim != null && ts.find((x) => x.id === prim)) || ts[0] || null; };
       B = { looks: 0, seen: 0, lead: spec.tracker.lead, bt, stop() {}, k: {
           get n() { return prim != null && pick(now) ? 1 : 0; }, at(t) { const d = prim != null ? bt.at(prim, t * 1000) : null; return d ? toV(d) : new THREE.Vector3(0, 0, -1); },
           age(t) { const x = pick(t * 1000); return x ? x.age : 1e9; }, past() { const x = pick(now); return x ? [toV(bt.at(x.id, now - x.age * 1000))] : []; } },
-        update(nowMs) { bt.head(nowMs, heads[heads.length - 1]); if (nowMs - lastLook >= 250) { lastLook = nowMs; B.looks++; draw(); const ts = bt.frame(pic, nowMs); const x = pick(nowMs); if (x) { if (x.id !== prim) { prim = x.id; primHits = 0; } if (x.hits > primHits) { primHits = x.hits; B.seen++; } } else prim = null; }
+        update(nowMs) { bt.head(nowMs, heads[heads.length - 1]); if (nowMs - lastLook >= 250) { lastLook = nowMs; B.looks++; draw(); const tf0 = performance.now(), ts = bt.frame(pic, nowMs); st.lookMs.push(performance.now() - tf0); const x = pick(nowMs); if (x) { if (x.id !== prim) { prim = x.id; primHits = 0; } if (x.hits > primHits) { primHits = x.hits; B.seen++; } } else prim = null; }
           const x = pick(nowMs); return x && x.age <= 1.2 ? x : null; } };
     } else {
     B = VRE.birds({ scene: new THREE.Scene(), camera: headObj, things: T, speck: finder, lead: spec.tracker.lead });
