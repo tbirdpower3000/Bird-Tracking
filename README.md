@@ -122,7 +122,7 @@ sees it. Both would have to be measured on the phone before it could replace the
 ## Error analysis
 
 `analyse.py` turns runs into statistics and a physics error budget. The findings are in
-[ERROR-ANALYSIS.md](ERROR-ANALYSIS.md). The sightings are accurate to about 0.2 degrees once the lens width and the camera's delay are
+[ERROR-ANALYSIS.md](ERROR-ANALYSIS.md); a checked review of how others do it, with ranked changes, is in [RESEARCH.md](RESEARCH.md). The sightings are accurate to about 0.2 degrees once the lens width and the camera's delay are
 corrected together. The tracker's way of following a path is now the largest source of error.
 
 ## Training pictures
