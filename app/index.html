@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<title>Sky Tracker</title>
+<meta name="description" content="Point your phone at the sky: anything small that moves against it gets a box, a line to where it is heading, and its speed." />
+<meta name="theme-color" content="#0f1720" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Sky Tracker" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icon-180.png" />
+<link rel="icon" href="icon-192.png" />
+<style>
+  :root { --amber: #f2b233; --green: #3fbf7f; --ink: #f4f7fa; --veil: rgba(10, 16, 22, 0.72); }
+  html, body { margin: 0; height: 100%; background: #0f1720; color: var(--ink); font: 16px/1.4 system-ui, -apple-system, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  #view { position: fixed; inset: 0; }
+  #view video, #view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #demoSrc { display: none; }
+  .bar { position: fixed; left: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 10px max(12px, env(safe-area-inset-left)); }
+  .top { top: 0; padding-top: max(10px, env(safe-area-inset-top)); background: linear-gradient(var(--veil), transparent); }
+  .bottom { bottom: 0; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--veil)); justify-content: center; }
+  #status { font-size: 14px; flex: 1; text-shadow: 0 1px 2px #000; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 22px; padding: 10px 16px; background: rgba(255,255,255,0.16); color: var(--ink); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  button:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+  button.main { background: var(--amber); color: #1b1300; }
+  #intro { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 24px max(24px, env(safe-area-inset-left)); background: radial-gradient(120% 80% at 50% 0%, #2b4a66 0%, #0f1720 70%); }
+  #intro h1 { font-size: 34px; line-height: 1.05; margin: 0 0 12px; letter-spacing: -0.01em; }
+  #intro p { margin: 0 0 14px; max-width: 34em; color: #cfd9e3; }
+  #intro .go { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  #intro small { display: block; margin-top: 18px; color: #93a4b5; max-width: 34em; }
+  #msg { position: fixed; left: 16px; right: 16px; top: 40%; text-align: center; font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #sheet { position: fixed; left: 12px; right: 12px; bottom: 76px; max-height: 50vh; overflow: auto; background: var(--veil); border-radius: 14px; padding: 12px; font-size: 13px; }
+  #sheet textarea { width: 100%; height: 160px; box-sizing: border-box; background: #0b1117; color: var(--ink); border: 1px solid #2c3a47; border-radius: 8px; font: 12px ui-monospace, Menlo, monospace; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="view" hidden><video id="cam" playsinline muted></video><canvas id="demoSrc"></canvas><canvas id="over"></canvas></div>
+
+<section id="intro">
+  <h1>Sky Tracker</h1>
+  <p>Point your phone at the sky. Anything small that moves against it gets a box, a line to where it is heading, and its speed.</p>
+  <p>Turn the phone a little now and then: that is how it learns your camera, and how it finds something that hovers in one place.</p>
+  <div class="go"><button class="main" id="start">Start the camera</button><button id="demo">Try it without the camera</button></div>
+  <small>Everything happens on your phone. Nothing is recorded or sent anywhere. To keep it on your home screen, use Share, then Add to Home Screen.</small>
+</section>
+
+<div class="bar top" hidden id="topbar"><span id="status">Starting…</span></div>
+<div class="bar bottom" hidden id="botbar"><button id="pause">Pause</button><button id="report">Copy report</button><button id="stop">Stop</button></div>
+<div id="msg" hidden></div>
+<div id="sheet" hidden><p id="sheetText"></p><textarea id="sheetBox" readonly></textarea></div>
+
+<script src="../birdtrack.js"></script>
+<script>
+(function () {
+  'use strict';
+  const VERSION = '1.0.0', D = Math.PI / 180;
+  const $ = (id) => document.getElementById(id), vid = $('cam'), over = $('over'), g = over.getContext('2d'), demoCv = $('demoSrc');
+  const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+  // ---- the phone's turn, from its motion sensor, for a camera looking out of the back (camera along -z, x right, y up)
+  const fromEuler = (x, y, z) => { const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2), s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
+    return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 - s1 * s2 * c3, w: c1 * c2 * c3 + s1 * s2 * s3 }; };
+  const mul = (a, b) => ({ w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w });
+  const screenAngle = () => ((window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0) * D;
+  const turnOf = (e) => { const s = screenAngle(); let q = fromEuler((e.beta || 0) * D, (e.alpha || 0) * D, -(e.gamma || 0) * D);
+    q = mul(q, { x: -Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }); return mul(q, { x: 0, y: 0, z: Math.sin(-s / 2), w: Math.cos(-s / 2) }); };
+
+  // ---- state
+  let bt = null, src = null, mode = '', running = false, paused = false, lastLook = 0, every = 150, width = 640, shape = '', wake = null, sensor = false;
+  const looks = [], stat = { looks: 0, withTargets: 0, maxTargets: 0, ids: new Set(), widthDropped: false, started: 0 };
+  const median = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+  const p90 = (a) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length * 0.9)]; };
+
+  // the starting guess for the lens: a phone's main camera is about 74 degrees across its long side and 46 across its short
+  // side (24 mm equivalent, 16:9); the tracker refines it from the pictures
+  function makeTracker() {
+    const vw = src.videoWidth || src.width, vh = src.videoHeight || src.height; shape = vw >= vh ? 'landscape' : 'portrait';
+    bt = BirdTrack.create({ width, across: mode === 'demo' ? 60 : (shape === 'landscape' ? 74 : 46), aspect: vh / vw, lead: 1, learn: mode !== 'demo' });
+    const saved = mode === 'demo' ? null : store.get('skytracker-cal-' + shape); if (saved) bt.calibration = saved;
+  }
+
+  async function start(which) {
+    mode = which; msg('');
+    try {
+      if (which === 'camera') {
+        if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') { const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') throw new Error('The motion sensor was not allowed. It is needed to tell your turning from things moving in the sky.'); }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser cannot use the camera here. Open the page in Safari or Chrome.');
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+        vid.srcObject = stream; await vid.play(); src = vid;
+        window.addEventListener('deviceorientation', onTurn);
+      } else { src = demoCv; demoCv.width = 1280; demoCv.height = 720; drawDemo(performance.now()); demoCv.style.display = 'block'; vid.hidden = true; }
+    } catch (e) { msg(e && e.name === 'NotAllowedError' ? 'The camera was not allowed. Allow it in the browser\'s settings for this site, then start again.' : (e.message || String(e)), true); return; }
+    makeTracker(); running = true; paused = false; stat.started = performance.now();
+    $('intro').hidden = true; $('view').hidden = false; $('topbar').hidden = false; $('botbar').hidden = false;
+    keepAwake(); requestAnimationFrame(tick);
+  }
+  function onTurn(e) { if (e.alpha == null && e.beta == null) return; sensor = true; if (bt && !paused) bt.head(performance.now(), turnOf(e)); }
+
+  async function keepAwake() { try { if ('wakeLock' in navigator) { wake = await navigator.wakeLock.request('screen'); } } catch (e) { wake = null; } }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running && !paused) keepAwake(); });
+
+  // ---- the demo sky: a still camera, light clouds, and two specks crossing it
+  function drawDemo(now) {
+    const c = demoCv.getContext('2d'), W = demoCv.width, H = demoCv.height, t = now / 1000;
+    const sky = c.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#7fa8cf'); sky.addColorStop(1, '#d9e6f1'); c.fillStyle = sky; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 6; i++) { const x = (i * 263) % W, y = 90 + (i * 131) % 300, r = 120 + (i * 37) % 90, rg = c.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(255,255,255,0.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = rg; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    c.fillStyle = '#3d4a36'; c.fillRect(0, H * 0.9, W, H * 0.1);
+    const u = (t % 14) / 14, v = ((t + 6) % 10) / 10;
+    c.fillStyle = '#1f2a33'; c.beginPath(); c.ellipse(W * (0.05 + 0.9 * u), H * (0.45 - 0.2 * Math.sin(u * Math.PI)), 6, 3, 0, 0, 7); c.fill();
+    c.beginPath(); c.ellipse(W * (0.95 - 0.9 * v), H * (0.25 + 0.05 * Math.sin(v * 9)), 4, 2.5, 0, 0, 7); c.fill();
+  }
+  const ID = { x: 0, y: 0, z: 0, w: 1 };
+
+  // ---- each frame: look now and then, draw always
+  function tick(now) {
+    if (!running) return; requestAnimationFrame(tick);
+    if (mode === 'demo') { drawDemo(now); bt.head(now, ID); }
+    if (paused || !(src.videoWidth || src.width)) return;
+    const vw = src.videoWidth || src.width, vh = src.videoHeight || src.height;
+    if ((vw >= vh ? 'landscape' : 'portrait') !== shape) makeTracker(); // (the phone was turned: the camera's picture changed shape)
+    if (now - lastLook >= every) {
+      lastLook = now; const t0 = performance.now(); bt.frame(src, now); const ms = performance.now() - t0;
+      looks.push(ms); if (looks.length > 300) looks.shift(); stat.looks++;
+      // keep up on a slower phone: look less often, and at 320 across if a look takes over 80 ms
+      const m = median(looks.slice(-20)); every = Math.max(150, Math.min(500, 3 * (m || 0)));
+      if (!stat.widthDropped && looks.length >= 20 && m > 80 && width > 320) { width = 320; stat.widthDropped = true; const cal = bt.calibration; makeTracker(); if (cal.learnt) bt.calibration = cal; looks.length = 0; }
+      const c = bt.calibration; if (c.learnt && mode !== 'demo') store.set('skytracker-cal-' + shape, c);
+    }
+    draw(now, vw, vh);
+  }
+
+  function draw(now, vw, vh) {
+    over.width = innerWidth * (devicePixelRatio || 1); over.height = innerHeight * (devicePixelRatio || 1); g.setTransform(devicePixelRatio || 1, 0, 0, devicePixelRatio || 1, 0, 0);
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    const s = Math.max(innerWidth / vw, innerHeight / vh), ox = (innerWidth - vw * s) / 2, oy = (innerHeight - vh * s) / 2; // (shown cropped to fill the screen)
+    const place = (d) => { const p = bt.toPicture(d, now); return p ? [ox + p.cx * vw * s, oy + p.cy * vh * s] : null; };
+    const ts = bt.targets(now); if (ts.length) stat.withTargets++; stat.maxTargets = Math.max(stat.maxTargets, ts.length); ts.forEach((t) => stat.ids.add(t.id));
+    g.font = '600 13px system-ui, -apple-system, sans-serif'; g.textBaseline = 'top';
+    ts.forEach((t) => { const a = place(t.dir); if (!a) return; const b = place(t.ahead), fresh = t.age < 0.35, r = 18, l = 7;
+      g.strokeStyle = fresh ? '#f2b233' : 'rgba(242,178,51,0.55)'; g.lineWidth = 2.5; g.beginPath();
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => { const cx = a[0] + sx * r, cy = a[1] + sy * r; g.moveTo(cx, cy - sy * l); g.lineTo(cx, cy); g.lineTo(cx - sx * l, cy); }); g.stroke();
+      if (b && Math.hypot(b[0] - a[0], b[1] - a[1]) > r + 12) { const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy); g.strokeStyle = '#3fbf7f'; g.lineWidth = 2; g.beginPath(); g.moveTo(a[0] + dx / len * (r + 3), a[1] + dy / len * (r + 3)); g.lineTo(b[0] - dx / len * 9, b[1] - dy / len * 9); g.stroke(); g.beginPath(); g.arc(b[0], b[1], 9, 0, 7); g.stroke(); }
+      const label = (t.name ? t.name + ' · ' : '') + Math.round(t.speed) + '°/s';
+      g.fillStyle = 'rgba(10,16,22,0.6)'; const w = g.measureText(label).width + 10; g.fillRect(a[0] - w / 2, a[1] + r + 5, w, 19); g.fillStyle = '#f4f7fa'; g.fillText(label, a[0] - w / 2 + 5, a[1] + r + 8); });
+    const c = bt.calibration, m = median(looks);
+    let st = ts.length ? ts.length + (ts.length === 1 ? ' thing followed' : ' things followed') : 'Looking for anything moving…';
+    if (mode === 'demo') st += ' · demo sky'; else if (!sensor) st += ' · waiting for the motion sensor'; else st += c.learnt ? ' · camera learnt' : ' · learning the camera: turn the phone a little';
+    if (m != null) st += ' · ' + Math.round(m) + ' ms a look';
+    $('status').textContent = paused ? 'Paused' : st;
+  }
+
+  // ---- the report: what only the phone can tell
+  function report() {
+    const c = bt ? bt.calibration : null;
+    return { app: 'Sky Tracker ' + VERSION, library: 'BirdTrack ' + BirdTrack.version, when: new Date().toISOString(), mode, browser: navigator.userAgent,
+      picture: src ? (src.videoWidth || src.width) + 'x' + (src.videoHeight || src.height) : null, screen: innerWidth + 'x' + innerHeight + ' @' + (devicePixelRatio || 1), shape,
+      workWidth: width, slowedDown: stat.widthDropped, lookEveryMs: Math.round(every), lookMs: { median: median(looks) && +median(looks).toFixed(1), p90: p90(looks) && +p90(looks).toFixed(1), n: looks.length },
+      motionSensor: sensor, calibration: c, keptAwake: !!wake, seconds: Math.round((performance.now() - stat.started) / 1000), looks: stat.looks,
+      framesWithTargets: stat.withTargets, mostAtOnce: stat.maxTargets, targetsFollowed: stat.ids.size };
+  }
+  async function copyReport() {
+    const text = JSON.stringify(report(), null, 1); let copied = false;
+    try { await navigator.clipboard.writeText(text); copied = true; } catch (e) {}
+    $('sheetText').textContent = copied ? 'Report copied. Paste it into a message to send it.' : 'Select the text below and copy it to send it.';
+    $('sheetBox').value = text; $('sheet').hidden = false; setTimeout(() => { $('sheet').hidden = true; }, copied ? 4000 : 20000);
+  }
+
+  function stop() {
+    running = false; if (vid.srcObject) { vid.srcObject.getTracks().forEach((t) => t.stop()); vid.srcObject = null; }
+    window.removeEventListener('deviceorientation', onTurn); if (wake) { wake.release().catch(() => {}); wake = null; }
+    $('view').hidden = true; $('topbar').hidden = true; $('botbar').hidden = true; $('sheet').hidden = true; $('intro').hidden = false; demoCv.style.display = 'none'; vid.hidden = false;
+  }
+  function msg(text, onIntro) { const m = $('msg'); m.textContent = text; m.hidden = !text; if (onIntro) m.style.top = '78%'; else m.style.top = '40%'; }
+
+  $('start').onclick = () => start('camera');
+  $('demo').onclick = () => start('demo');
+  $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; if (paused && wake) { wake.release().catch(() => {}); wake = null; } else if (!paused) keepAwake(); };
+  $('report').onclick = copyReport;
+  $('stop').onclick = stop;
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.__app = { start, stop, report, get targets() { return bt ? bt.targets(performance.now()) : []; } }; // (for checking by script)
+})();
+</script>
+</body>
+</html>

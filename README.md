@@ -5,6 +5,20 @@ simulator first.
 
 Site: https://tbirdpower3000.github.io/Bird-Tracking/ (the simulator itself: [simulator.html](https://tbirdpower3000.github.io/Bird-Tracking/simulator.html))
 
+## Sky Tracker, the app
+
+https://tbirdpower3000.github.io/Bird-Tracking/app/ is a web app for a phone. Point it at the sky and anything small
+that moves against it gets a box, a line to where it is heading, and its speed.
+
+- **Installable:** in Safari, Share then Add to Home Screen; it opens full screen like an app.
+- **Offline:** once opened, it works without a connection.
+- **Private:** everything happens on the phone; nothing is recorded or sent.
+- **Keeps up:** it keeps the screen on while tracking, and looks less often, at a smaller picture, on a slower phone.
+- **Copy report:** copies how fast it ran and what it learnt about the camera, to send back for tuning.
+- **Try it without the camera:** a demo sky with two things crossing it.
+
+It has not yet been tried on a phone.
+
 ## The BirdTrack library
 
 `birdtrack.js` is the tracker on its own. It has no dependencies, so it can be used in any web page, in a worker, or in
@@ -68,7 +82,8 @@ Every run, and the change from the one before, is in [RESULTS.md](RESULTS.md). K
 
 ## Files
 
-- `birdtrack.js`, `birdtrack.test.cjs`, `example.html`: the tracker library, its checks, and a phone page using it.
+- `app/`: Sky Tracker, the web app (page, manifest, offline worker, icons).
+- `birdtrack.js`, `birdtrack.test.cjs`, `example.html`: the tracker library, its checks, and a minimal page using it.
 - `simulator.html`: the simulator. `index.html`: the site's front page.
 - `flight.js`, `flight.test.cjs`: flight physics and its checks against worked figures.
 - `models.js`, `spec.json`: the shapes, and the targets, phone, wind and person.

@@ -1,0 +1,16 @@
+{
+  "name": "Sky Tracker",
+  "short_name": "Sky Tracker",
+  "description": "Point your phone at the sky: anything small that moves against it gets a box, a line to where it is heading, and its speed.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0f1720",
+  "theme_color": "#0f1720",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
