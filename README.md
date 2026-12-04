@@ -93,6 +93,12 @@ also holds a hovering drone, which the speck finder never finds. It only works w
 how wide the lens is, and how the head was turned when the picture was taken, which is about 60 ms before the page
 sees it. Both would have to be measured on the phone before it could replace the speck finder.
 
+## Error analysis
+
+`analyse.py` turns runs into statistics and a physics error budget. The findings are in
+[ERROR-ANALYSIS.md](ERROR-ANALYSIS.md). The sightings are accurate to about 0.2 degrees once the lens width and the camera's delay are
+corrected together. The tracker's way of following a path is now the largest source of error.
+
 ## Training pictures
 
 `make-data.cjs` draws pictures of the sky as the phone's camera takes them, each with a label for every bird or drone

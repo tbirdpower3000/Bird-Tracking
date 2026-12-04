@@ -1,0 +1,89 @@
+# Error analysis (December 2026)
+
+Where the tracker's error comes from, measured in the simulator and explained by physics. Every number here is from a
+desktop browser running the simulator, not from a phone.
+
+## How it was measured
+
+- **Flights:** 7 targets (two quadcopter sizes, a cross-wing drone, a delta-wing drone, pigeon, crow, gull), each flown
+  along 3 or 4 flight paths, each with 2 random seeds. That gives 48 flights per condition, 240 in all, and 18,960 looks.
+- **Camera:** an iPhone 15 Pro ultra-wide camera, 108 degrees across, with a 60 ms delay and 6 ms of blur.
+- **Analysis:** `analyse.py` (numpy, pandas, scipy) turns the runs into two tables: one row per flight and one row per
+  look, with the physics of each moment.
+- **Statistics:**
+  - Wilson 95% ranges for the share of right sightings.
+  - Poisson ranges for false sightings.
+  - The median error, with ranges found by resampling whole flights.
+  - Comparisons made flight by flight against the same target, path and seed, with a Wilcoxon signed-rank test.
+
+## 1. Finding the target
+
+| Condition | Right sightings | False per 100 looks | Box error now (median) |
+|---|---|---|---|
+| Speck finder (VR Portal 2.96.0) | 17.6% (16.4 to 18.9) | 1.2 (0.9 to 1.6) | 1.55 degrees |
+| Motion finder, lens width and delay known | 33.9% (32.4 to 35.4) | 1.7 (1.3 to 2.2) | 1.11 degrees |
+| Motion finder, lens width and delay learnt from the pictures | 33.9% (32.4 to 35.5) | 1.7 (1.3 to 2.1) | 1.39 degrees |
+
+Flight by flight, the motion finder adds 18.8 points of right sightings (95% range +14.2 to +23.7; Wilcoxon
+p = 1e-13). It learnt the lens width (108 degrees) and the delay (60 ms) correctly in 46 of 48 flights. Each flight
+starts from what the flights before it learnt, as a phone would. In an earlier run, where every flight started from
+nothing, it gave 5.7 false sightings per 100 looks while it was still learning.
+
+By target, the motion finder against the speck finder: crow 72% vs 63%, gull 67% vs 49%, pigeon 60% vs 43%,
+small quadcopter 41% vs 6%, larger quadcopter 38% vs 8%, delta wing 34% vs 15%, cross wing 2% vs 0%.
+
+## 2. Where a sighting's error comes from (physics, confirmed)
+
+A sighting's error can be split into two parts, each with a direction in the picture. The physics predicts the size of
+each part:
+
+- **The head's turn.** The camera's picture is 60 ms old when it is read. If the tracker uses the head's turn at the
+  moment of reading, the sighting is pushed by however far the head turned in those 60 ms. Predicted weight: 1.
+- **The lens.** The tracker is told the lens is 100 degrees wide; it is 108. Anything off the middle of the picture is
+  then placed too close to the middle. Predicted weight: tan(50°) / tan(54°) − 1 = −0.134 of its distance off the middle.
+
+Fitting the measured errors (across and up, 668 to 1,287 sightings per condition) to these two parts:
+
+| Condition | Head-turn weight (physics: 1, or 0 if corrected) | Lens weight (physics: −0.134, or 0 if corrected) | Left over, rms | R² |
+|---|---|---|---|---|
+| Speck finder, no corrections | 0.89 | −0.130 | 0.18 degrees | 0.55 |
+| Motion finder, no corrections | 0.96 | −0.145 | 0.18 degrees | 0.56 |
+| Speck finder, both corrected | 0.04 | −0.031 | 0.15 degrees | 0.39 |
+| Motion finder, both corrected | 0.01 | −0.026 | 0.16 degrees | 0.31 |
+
+The fitted weights match the physics. With both corrections, the median sighting error falls from 0.30 to 0.19
+degrees. The 0.15 to 0.18 degrees left over is about the size of the finder's own pixel (108 / 320 = 0.34 degrees,
+or 0.1 degrees spread evenly over a pixel) plus blur.
+
+**The two errors cancel when only one is corrected.** A person's head trails a moving target, so the target sits off
+the middle in the direction it is moving. The lens error then pulls the sighting back, and the head-turn error pushes it
+forward. With one corrected, the other shows: the sighting error doubled when only the head turn was corrected. Both
+must be corrected together.
+
+## 3. What is left: the tracker's path
+
+| Condition | Sighting (median) | Box now (median) | Ring 1 s ahead (median) |
+|---|---|---|---|
+| Speck finder | 0.30 | 2.70 | 17.5 |
+| Motion finder, both corrected | 0.19 | 1.60 | 8.2 |
+
+(Medians of each flight's median, in degrees.)
+
+The sightings are now accurate to about 0.2 degrees. The box the wearer sees is 1.6 degrees off, and the ring one
+second ahead 8 degrees off. That error comes from the tracker drawing a path through the sightings and carrying it
+forward: a path fitted over 1.5 seconds lags behind a target that turns. The physical sources measured at each look
+explain only a small part of the box's error: a fit of the box's squared error on the squared sources gives R² = 0.05.
+The fit also gives the pixel term an impossible weight, because that term is nearly constant and stands in for
+everything the sources do not cover. That rules out the sightings as the cause. The tracker's way of following a path
+is now the largest source of error, and the next thing to improve.
+
+## What would carry over to the phone
+
+- The motion finder needs the head's turn at the moment each picture was taken. That means keeping a short history of
+  the head's turn and knowing the camera's delay.
+- It also needs the lens's true width. It can learn both from the pictures themselves, and the phone can keep what it
+  learnt.
+- The size of the delay, the true lens width and the time a look takes on the phone are all unmeasured until it is
+  tried there.
+
+Data and full tables: `D:\bird-tracking-data\analysis2\` on the development PC (`report.md`, `flights.csv`, `looks.csv`).
