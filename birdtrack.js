@@ -1,0 +1,212 @@
+/* BirdTrack: finding and following small things in the sky from a moving camera. No dependencies: it runs in a web page,
+ * a worker or Node. It does not need VR Portal or three.js.
+ *
+ *   const bt = BirdTrack.create({ across: 100, aspect: 9 / 16, lead: 1 })
+ *   bt.head(timeMs, q)         the camera's turn at a moment, as a quaternion {x, y, z, w} (from the phone's motion
+ *                              sensor or a headset), as often as it is known. The camera looks along -z, x right, y up.
+ *   bt.frame(picture, timeMs)  a camera picture as it arrives: a video, a canvas or an image in a browser, or anywhere
+ *                              { width, height, data } with one brightness (0..255) or four (RGBA) values a pixel.
+ *                              Gives the targets (below).
+ *   bt.targets(timeMs)         the targets followed, judged at any moment:
+ *                              [{ id, dir: [x, y, z] (the direction to its centre), velocity: { across, up } and
+ *                                 acceleration: { across, up } (degrees a second, and a second per second, on the sky round
+ *                                 it), speed, ahead: [x, y, z] (where it will be in `lead` seconds), hits, sure, age (s) }]
+ *   bt.at(id, timeMs)          where target id is judged to be at any moment (a direction), now or ahead
+ *   bt.toPicture(dir, timeMs)  where a direction falls in the camera's picture now: { cx, cy } in parts of it, or null
+ *   bt.calibration             { across, delayMs, learnt }: the lens's width and the camera's delay as learnt from the
+ *                              pictures. bt.calibration = saved puts back what was learnt before (keep it per device).
+ *
+ * How it works:
+ *  1. Each picture is shrunk to 320 brightness values across.
+ *  2. The last picture is turned by however much the camera turned in between, read at the moments the two pictures
+ *     were taken (the arrival time less the camera's delay). The sky, trees and houses then line up again. A pixel that
+ *     has become clearly darker than the last picture anywhere close by, where that picture was plain (not an edge), has
+ *     had something dark move into it. Such pixels in small patches are sightings; each is placed by the darkness-weighted
+ *     middle of its patch.
+ *  3. Each sighting is turned into a direction in the room, with the camera's turn at the picture's moment.
+ *  4. Each target is a centre point with two vectors starting from it, velocity and acceleration, kept by a Kalman
+ *     filter on the sky laid flat round it. A sighting goes to the target whose predicted centre is nearest, within a
+ *     gate that widens with its speed and uncertainty. A sighting no target claims starts a new one, believed after 3.
+ *     A target not seen for 1.2 s is dropped.
+ *  5. Whenever the camera turns, the lens width and the delay are tried in pairs on the picture's edges (a treeline, a
+ *     cloud's rim): the pair that lines the pictures up best is learnt. The delay shows only when the turning speed
+ *     changes (at a steady speed the turn between two pictures is the same whatever the delay); a head's turning does.
+ *  6. A dark spot where a target is expected is kept even if it did not move, so a hovering drone, once found, is held.
+ */
+(function (root, factory) { if (typeof module === 'object' && module.exports) module.exports = factory(); else root.BirdTrack = factory(); })(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const D = Math.PI / 180;
+  // ---------- vectors [x, y, z] and quaternions { x, y, z, w } ----------
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const angle = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(a, b) / (Math.hypot(...a) * Math.hypot(...b)))));
+  const qmul = (a, b) => ({ w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w });
+  const qinv = (q) => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
+  const qrot = (q, v) => { const p = qmul(qmul(q, { x: v[0], y: v[1], z: v[2], w: 0 }), qinv(q)); return [p.x, p.y, p.z]; };
+  const qmat = (q) => { const { x, y, z, w } = q; return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]; };
+  const slerp = (a, b, t) => { let c = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w, s = 1; if (c < 0) { c = -c; s = -1; } if (c > 0.9995) { const r = { x: a.x + (s * b.x - a.x) * t, y: a.y + (s * b.y - a.y) * t, z: a.z + (s * b.z - a.z) * t, w: a.w + (s * b.w - a.w) * t }, l = Math.hypot(r.x, r.y, r.z, r.w); return { x: r.x / l, y: r.y / l, z: r.z / l, w: r.w / l }; }
+    const th = Math.acos(c), sa = Math.sin((1 - t) * th) / Math.sin(th), sb = (s * Math.sin(t * th)) / Math.sin(th); return { x: a.x * sa + b.x * sb, y: a.y * sa + b.y * sb, z: a.z * sa + b.z * sb, w: a.w * sa + b.w * sb }; };
+  const ID = { x: 0, y: 0, z: 0, w: 1 };
+
+  // ---------- the camera's turn over time: kept for 4 s, read at any moment between ----------
+  function HeadHistory() {
+    const T = [], Q = [];
+    return {
+      push(t, q) { if (T.length && t <= T[T.length - 1]) return; T.push(t); Q.push({ x: q.x, y: q.y, z: q.z, w: q.w }); while (T.length > 2 && t - T[0] > 4000) { T.shift(); Q.shift(); } },
+      at(t) { const n = T.length; if (!n) return ID; if (t <= T[0]) return Q[0]; if (t >= T[n - 1]) return Q[n - 1]; let lo = 0, hi = n - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; } return slerp(Q[lo], Q[hi], (t - T[lo]) / (T[hi] - T[lo])); },
+      get n() { return T.length; },
+    };
+  }
+
+  // ---------- the camera: a direction from a place in the picture, and back ----------
+  const camK = (across) => 2 * Math.tan((across * D) / 2);
+  const dirFromPic = (cx, cy, q, across, aspect) => { const k = camK(across); return norm(qrot(q, [(cx - 0.5) * k, (0.5 - cy) * k * aspect, -1])); };
+  const picFromDir = (dir, q, across, aspect) => { const c = qrot(qinv(q), dir); if (c[2] > -1e-3) return null; const k = camK(across); return { cx: c[0] / -c[2] / k + 0.5, cy: 0.5 - c[1] / -c[2] / (k * aspect) }; };
+
+  // ---------- a picture as brightness, W values across ----------
+  function Shrinker(W) {
+    let cv = null, g = null;
+    return function (src) {
+      const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height; if (!(sw > 0 && sh > 0)) return null;
+      const H = Math.max(8, Math.round((W * sh) / sw)), lum = new Uint8Array(W * H);
+      if (src.data && !(src.getContext)) { // plain numbers: one brightness or RGBA a pixel, averaged into each small pixel
+        const ch = src.data.length >= sw * sh * 4 ? 4 : 1, sum = new Float64Array(W * H), cnt = new Float64Array(W * H);
+        for (let y = 0; y < sh; y++) { const ty = Math.min(H - 1, Math.floor((y * H) / sh)); for (let x = 0; x < sw; x++) { const tx = Math.min(W - 1, Math.floor((x * W) / sw)), i = (y * sw + x) * ch, l = ch === 4 ? (src.data[i] * 77 + src.data[i + 1] * 150 + src.data[i + 2] * 29) >> 8 : src.data[i]; sum[ty * W + tx] += l; cnt[ty * W + tx]++; } }
+        for (let i = 0; i < W * H; i++) lum[i] = cnt[i] ? Math.round(sum[i] / cnt[i]) : 0;
+        return { lum, W, H };
+      }
+      if (!cv) { cv = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : document.createElement('canvas'); g = cv.getContext('2d', { willReadFrequently: true }); }
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+      g.drawImage(src, 0, 0, W, H); const px = g.getImageData(0, 0, W, H).data;
+      for (let i = 0, j = 0; i < W * H; i++, j += 4) lum[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+      return { lum, W, H };
+    };
+  }
+
+  // ---------- the motion finder, with the lens and delay learnt from the pictures ----------
+  function MotionFinder(o) {
+    const DARKER = o.darker || 20, EDGE = o.edge || 30, AREA_MAX = o.areaMax || 60, MAX = 8;
+    const LAGS = [], ACROSS = []; for (let l = 0; l <= 150; l += 10) LAGS.push(l); for (let a = 90; a <= 124; a += 2) ACROSS.push(a);
+    const CAL_MIN = 6, score = new Float64Array(LAGS.length * ACROSS.length), cal = { across: o.across, delayMs: o.delayMs || 0, learnt: false, pairs: 0 };
+    let prev = null, prevT = 0, mask = null, stack = null, W = 0, H = 0;
+    const samp = new Int32Array(1500);
+    const bil = (img, x, y) => { const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * W + x0; return img[i] * (1 - fx) * (1 - fy) + img[i + 1] * fx * (1 - fy) + img[i + W] * (1 - fx) * fy + img[i + W + 1] * fx * fy; };
+    const rel = (qc, qp) => qmat(qmul(qinv(qp), qc)); // a ray of this picture, in the last picture's camera
+    function learn(cur, t, headAt, aspect) {
+      const qa = headAt(t - 60), qb = headAt(prevT - 60), turn = 2 * Math.acos(Math.min(1, Math.abs(qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w)));
+      if (turn < 1.5 * D) return;
+      let n = 0; for (let y = 2; y < H - 2 && n < samp.length; y++) for (let x = 2 + (y & 1); x < W - 2 && n < samp.length; x += 2) { const i = y * W + x, gx = cur[i + 1] - cur[i - 1], gy = cur[i + W] - cur[i - W]; if (gx * gx + gy * gy > 400) samp[n++] = i; }
+      if (n < 150) return;
+      for (let li = 0; li < LAGS.length; li++) { const R = rel(headAt(t - LAGS[li]), headAt(prevT - LAGS[li]));
+        for (let ai = 0; ai < ACROSS.length; ai++) { const k = camK(ACROSS[ai]); let sum = 0, cnt = 0;
+          for (let s = 0; s < n; s++) { const i = samp[s], x = i % W, y = (i / W) | 0, rx = ((x + 0.5) / W - 0.5) * k, ry = (0.5 - (y + 0.5) / H) * k * aspect;
+            const ax = R[0] * rx + R[1] * ry - R[2], ay = R[3] * rx + R[4] * ry - R[5], az = R[6] * rx + R[7] * ry - R[8]; if (az > -1e-3) continue;
+            const px = (ax / -az / k + 0.5) * W - 0.5, py = (0.5 - ay / -az / (k * aspect)) * H - 0.5; if (px < 0 || py < 0 || px >= W - 1 || py >= H - 1) continue;
+            sum += Math.abs(cur[i] - bil(prev, px, py)); cnt++; }
+          score[li * ACROSS.length + ai] += cnt > n / 2 ? sum / cnt : 60; } }
+      cal.pairs++; let best = 0; for (let c = 1; c < score.length; c++) if (score[c] < score[best]) best = c;
+      if (cal.pairs >= CAL_MIN) { cal.delayMs = LAGS[Math.floor(best / ACROSS.length)]; cal.across = ACROSS[best % ACROSS.length]; cal.learnt = true; }
+    }
+    function restore(saved) { if (!saved || !saved.learnt) return; const li = LAGS.indexOf(saved.delayMs), ai = ACROSS.indexOf(saved.across); if (li < 0 || ai < 0) return; score.fill(30); score[li * ACROSS.length + ai] = 0; Object.assign(cal, { across: saved.across, delayMs: saved.delayMs, learnt: true, pairs: CAL_MIN }); }
+    function look(pic, t, headAt, aspect, near) {
+      const cur = pic.lum, out = [];
+      if (W !== pic.W || H !== pic.H) { W = pic.W; H = pic.H; prev = null; mask = new Uint8Array(W * H); stack = new Int32Array(W * H); }
+      if (prev && o.learn !== false) learn(cur, t, headAt, aspect);
+      if (prev) {
+        const k = camK(cal.across), R = rel(headAt(t - cal.delayMs), headAt(prevT - cal.delayMs)); let n = 0; mask.fill(0);
+        for (let y = 1; y < H - 1; y++) { const ry = (0.5 - (y + 0.5) / H) * k * aspect;
+          for (let x = 1; x < W - 1; x++) { const rx = ((x + 0.5) / W - 0.5) * k, ax = R[0] * rx + R[1] * ry - R[2], ay = R[3] * rx + R[4] * ry - R[5], az = R[6] * rx + R[7] * ry - R[8]; if (az > -1e-3) continue;
+            const ix = Math.round((ax / -az / k + 0.5) * W - 0.5), iy = Math.round((0.5 - ay / -az / (k * aspect)) * H - 0.5); if (ix < 1 || iy < 1 || ix >= W - 1 || iy >= H - 1) continue;
+            let lo = 255, hi = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const p = prev[(iy + dy) * W + ix + dx]; if (p < lo) lo = p; if (p > hi) hi = p; }
+            if (hi - lo > EDGE) continue; const i = y * W + x; if (lo - cur[i] > DARKER) { mask[i] = 1; n++; } } }
+        if (n) for (let i0 = 0; i0 < W * H && out.length < MAX; i0++) { if (mask[i0] !== 1) continue;
+          let sp = 0, a = 0, x1 = W, x2 = -1, y1 = H, y2 = -1, wx = 0, wy = 0, wt = 0; stack[sp++] = i0; mask[i0] = 2;
+          while (sp) { const i = stack[--sp], x = i % W, y = (i / W) | 0, w = 255 - cur[i]; a++; wx += (x + 0.5) * w; wy += (y + 0.5) * w; wt += w; if (x < x1) x1 = x; if (x > x2) x2 = x; if (y < y1) y1 = y; if (y > y2) y2 = y;
+            for (const d of [-1, 1, -W, W, -W - 1, -W + 1, W - 1, W + 1]) { const j = i + d; if (j >= 0 && j < W * H && mask[j] === 1) { mask[j] = 2; stack[sp++] = j; } } }
+          if (a > AREA_MAX || wt <= 0) continue;
+          out.push({ cx: wx / wt / W, cy: wy / wt / H, w: (x2 - x1 + 1) / W, h: (y2 - y1 + 1) / H, score: Math.min(0.9, 0.45 + a * 0.03), moved: true }); }
+      }
+      // a still dark spot with plain sky round it, where a target is expected: kept (a hovering drone)
+      (near || []).forEach((nr) => { if (out.some((s) => Math.hypot((s.cx - nr.cx) * W, (s.cy - nr.cy) * H) < 6)) return;
+        const nx = Math.round(nr.cx * W), ny = Math.round(nr.cy * H), vals = []; let best = 255, bx = -1, by = -1, edge = false;
+        for (let y = ny - 6; y <= ny + 6; y++) for (let x = nx - 6; x <= nx + 6; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const l = cur[y * W + x]; vals.push(l); if (l < best) { best = l; bx = x; by = y; } }
+        if (vals.length < 100) return; vals.sort((p, q) => p - q); const med = vals[vals.length >> 1];
+        for (let i = -6; i <= 6 && !edge; i++) for (const [x, y] of [[nx + i, ny - 6], [nx + i, ny + 6], [nx - 6, ny + i], [nx + 6, ny + i]]) if (x >= 0 && y >= 0 && x < W && y < H && cur[y * W + x] < med - 25) edge = true;
+        const dark = vals.filter((l) => l < med - 25).length;
+        if (med >= 100 && dark >= 1 && dark <= 12 && !edge && med - best > 25) out.push({ cx: (bx + 0.5) / W, cy: (by + 0.5) / H, w: 2 / W, h: 2 / H, score: 0.5, moved: false }); });
+      prev = cur.slice(); prevT = t; return out;
+    }
+    return { look, cal, restore };
+  }
+
+  // ---------- a target: its centre and two vectors from it, kept by a Kalman filter ----------
+  function Follower(o) {
+    const Qj = o.q, SIG = o.sigmaDeg * D, TAU = o.tau, RECENTRE = Math.tan(20 * D);
+    let r0 = null, e1 = null, e2 = null, X = null, P = null, tLast = 0;
+    const basis = (d) => { r0 = norm(d); e1 = cross([0, 1, 0], r0); if (Math.hypot(...e1) < 1e-3) e1 = [1, 0, 0]; e1 = norm(e1); e2 = norm(cross(r0, e1)); };
+    const flat = (d) => { const c = dot(d, r0); return c < 1e-3 ? null : [dot(d, e1) / c, dot(d, e2) / c]; };
+    const round = (u, v) => norm([r0[0] + u * e1[0] + v * e2[0], r0[1] + u * e1[1] + v * e2[1], r0[2] + u * e1[2] + v * e2[2]]);
+    const predict = (x, Pm, dt) => { const F = [[1, dt, dt * dt / 2], [0, 1, dt], [0, 0, 1]], d2 = dt * dt, d3 = d2 * dt, d4 = d3 * dt, d5 = d4 * dt, Qm = [[d5 / 20, d4 / 8, d3 / 6], [d4 / 8, d3 / 3, d2 / 2], [d3 / 6, d2 / 2, dt]];
+      const xn = [x[0] + x[1] * dt + x[2] * d2 / 2, x[1] + x[2] * dt, x[2]], FP = F.map((r) => [0, 1, 2].map((j) => r[0] * Pm[0][j] + r[1] * Pm[1][j] + r[2] * Pm[2][j])), Pn = FP.map((r, i) => [0, 1, 2].map((j) => r[0] * F[j][0] + r[1] * F[j][1] + r[2] * F[j][2] + Qj * Qm[i][j])); return [xn, Pn]; };
+    const update = (x, Pm, z, R) => { const S = Pm[0][0] + R, K = [Pm[0][0] / S, Pm[1][0] / S, Pm[2][0] / S], y = z - x[0]; return [[x[0] + K[0] * y, x[1] + K[1] * y, x[2] + K[2] * y], Pm.map((r, i) => r.map((v, j) => v - K[i] * Pm[0][j])), y]; };
+    const start = () => [[0, 0, 0], [[SIG * SIG, 0, 0], [0, (40 * D) ** 2, 0], [0, 0, (40 * D) ** 2]]];
+    const along = (x, s) => x[0] + x[1] * s + x[2] * (s > 0 ? TAU * TAU * (s / TAU - 1 + Math.exp(-s / TAU)) : s * s / 2);
+    const F = {
+      n: 0, last: -1e9,
+      see(t, d, score) {
+        if (F.n && t <= F.last) return; const R = (SIG * SIG) / Math.max(0.2, score || 1);
+        if (!X) { basis(d); const a = start(), b = start(); X = [a[0], b[0]]; P = [a[1], b[1]]; }
+        else { if (Math.hypot(X[0][0], X[1][0]) > RECENTRE) { const c = round(X[0][0], X[1][0]), ah = round(X[0][0] + X[0][1] * 0.1, X[1][0] + X[1][1] * 0.1); basis(c); const fa = flat(ah) || [0, 0]; X = [[0, fa[0] / 0.1, X[0][2]], [0, fa[1] / 0.1, X[1][2]]]; }
+          const dt = Math.max(1e-3, t - tLast), pu = predict(X[0], P[0], dt), pv = predict(X[1], P[1], dt), z = flat(d);
+          if (!z) { basis(d); const a = start(), b = start(); X = [a[0], b[0]]; P = [a[1], b[1]]; } else { const uu = update(pu[0], pu[1], z[0], R), vv = update(pv[0], pv[1], z[1], R); X = [uu[0], vv[0]]; P = [uu[1], vv[1]]; } }
+        tLast = t; F.n++; F.last = t;
+      },
+      at(t) { if (!X) return null; const s = Math.max(-1.5, Math.min(4, t - tLast)); return round(along(X[0], s), along(X[1], s)); },
+      spread() { return X ? Math.sqrt(Math.max(P[0][0][0], P[1][0][0])) : 1; },
+      vectors(t) { const s = Math.max(0, t - tLast), f = TAU * (1 - Math.exp(-s / TAU)), g = Math.exp(-s / TAU); return { velocity: { across: (X[0][1] + X[0][2] * f) / D, up: (X[1][1] + X[1][2] * f) / D }, acceleration: { across: (X[0][2] * g) / D, up: (X[1][2] * g) / D } }; },
+    };
+    return F;
+  }
+
+  // ---------- the tracker: pictures in, targets out ----------
+  function create(o) {
+    o = Object.assign({ across: 100, aspect: 9 / 16, delayMs: 0, width: 320, lead: 1, coast: 1.2, confirm: 3, q: 0.05, tau: 0.8, sigmaDeg: 0.2, gateDeg: 3, learn: true, maxTargets: 6 }, o || {});
+    const heads = HeadHistory(), shrink = Shrinker(o.width), finder = MotionFinder(o), tracks = []; let nextId = 1, lastPic = null, lastSeen = [];
+    const across = () => finder.cal.across, delay = () => finder.cal.delayMs;
+    const bt = {
+      head(t, q) { heads.push(t, q); },
+      frame(src, t) {
+        const pic = shrink(src); if (!pic) return bt.targets(t); lastPic = pic;
+        const tp = t - delay(), qp = heads.at(tp), ts = tp / 1000;
+        const near = tracks.filter((k) => k.hits >= o.confirm && ts - k.f.last < o.coast).map((k) => picFromDir(k.f.at(ts), qp, across(), o.aspect)).filter(Boolean);
+        const seen = finder.look(pic, t, (m) => heads.at(m), o.aspect, near);
+        const qNow = heads.at(t - delay()), dets = seen.map((s) => ({ s, dir: dirFromPic(s.cx, s.cy, qNow, across(), o.aspect) })); lastSeen = dets;
+        // each sighting to the nearest target that expects it (nearest pairs first), within its gate
+        const pairs = []; tracks.forEach((k, ki) => { const p = k.f.at(ts); if (!p) return; const gate = o.gateDeg * D + Math.min(20 * D, Math.hypot(k.speed || 0, 0) * D * Math.max(0.1, ts - k.f.last)) + 3 * k.f.spread();
+          dets.forEach((d, di) => { const a = angle(p, d.dir); if (a < gate) pairs.push([a, ki, di]); }); });
+        pairs.sort((p, q) => p[0] - q[0]); const usedK = new Set(), usedD = new Set();
+        pairs.forEach(([, ki, di]) => { if (usedK.has(ki) || usedD.has(di)) return; usedK.add(ki); usedD.add(di); const k = tracks[ki], d = dets[di]; k.f.see(ts, d.dir, d.s.score); k.hits++; k.size = Math.max(d.s.w, d.s.h); k.speed = Math.hypot(k.f.vectors(ts).velocity.across, k.f.vectors(ts).velocity.up); });
+        dets.forEach((d, di) => { if (usedD.has(di) || !d.s.moved || tracks.length >= o.maxTargets * 3) return; const f = Follower(o); f.see(ts, d.dir, d.s.score); tracks.push({ id: nextId++, f, hits: 1, born: ts, size: Math.max(d.s.w, d.s.h), speed: 0 }); });
+        for (let i = tracks.length - 1; i >= 0; i--) if (ts - tracks[i].f.last > (tracks[i].hits >= o.confirm ? o.coast : 0.6)) tracks.splice(i, 1);
+        return bt.targets(t);
+      },
+      targets(t) {
+        const ts = t / 1000;
+        return tracks.filter((k) => k.hits >= o.confirm && ts - k.f.last <= o.coast).sort((a, b) => b.hits - a.hits).slice(0, o.maxTargets).map((k) => {
+          const v = k.f.vectors(ts), sp = Math.hypot(v.velocity.across, v.velocity.up);
+          return { id: k.id, dir: k.f.at(ts), ahead: k.f.at(ts + o.lead), velocity: v.velocity, acceleration: v.acceleration, speed: sp, hits: k.hits, age: ts - k.f.last, size: k.size, sure: Math.min(1, k.hits / 8) * (ts - k.f.last < 0.35 ? 1 : 0.5) };
+        });
+      },
+      at(id, t) { const k = tracks.find((x) => x.id === id); return k ? k.f.at(t / 1000) : null; }, /* (where target id is judged to be at any moment, now or ahead) */
+      toPicture(dir, t) { return picFromDir(dir, heads.at(t), across(), o.aspect); },
+      get calibration() { return { across: finder.cal.across, delayMs: finder.cal.delayMs, learnt: finder.cal.learnt }; },
+      set calibration(c) { finder.restore(c); },
+      get picture() { return lastPic; },
+      get sightings() { return lastSeen.map((d) => ({ dir: d.dir, cx: d.s.cx, cy: d.s.cy, score: d.s.score, moved: d.s.moved })); }, /* (the last picture's raw sightings, for checking) */
+      get tracks() { return tracks.map((k) => ({ id: k.id, hits: k.hits, last: k.f.last })); },
+    };
+    return bt;
+  }
+  return { create, HeadHistory, dirFromPic, picFromDir, Follower, version: '0.1.0' };
+});

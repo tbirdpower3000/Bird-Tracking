@@ -1,4 +1,4 @@
-name: physics checks
+name: checks
 on: [push, pull_request]
 jobs:
   physics:
@@ -9,3 +9,4 @@ jobs:
         with:
           node-version: 22
       - run: node drone.test.cjs
+      - run: node birdtrack.test.cjs

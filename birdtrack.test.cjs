@@ -1,0 +1,70 @@
+// Checks of the BirdTrack library on its own: no browser, no three.js, no VR Portal (node birdtrack.test.cjs).
+// The pictures are made here as plain brightness numbers: a sky with a soft texture (so turning can be seen), a dark dot
+// that flies across it, and a camera that turns; everything is known, so every answer can be checked.
+'use strict';
+const BT = require('./birdtrack.js');
+const D = Math.PI / 180;
+let bad = 0; const ok = (what, cond, got) => { console.log((cond ? 'ok   ' : 'FAIL ') + what + (got != null ? '  (' + got + ')' : '')); if (!cond) bad++; };
+const qYaw = (deg) => ({ x: 0, y: Math.sin((deg * D) / 2), z: 0, w: Math.cos((deg * D) / 2) }); // turned left by deg (about the up axis)
+const ang = (a, b) => Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))) / D;
+
+// 1. the camera's turn between two moments
+{ const h = BT.HeadHistory(); h.push(0, qYaw(0)); h.push(100, qYaw(10)); const q = h.at(50), yaw = 2 * Math.atan2(q.y, q.w) / D;
+  ok('the head\'s turn halfway between 0 and 10 degrees is 5', Math.abs(yaw - 5) < 1e-6, yaw.toFixed(4)); }
+
+// 2. a place in the picture to a direction and back, for a turned camera
+{ const q = qYaw(30), d = BT.dirFromPic(0.7, 0.4, q, 100, 9 / 16), p = BT.picFromDir(d, q, 100, 9 / 16);
+  ok('picture to direction and back again gives the same place', Math.hypot(p.cx - 0.7, p.cy - 0.4) < 1e-9, p.cx.toFixed(6) + ', ' + p.cy.toFixed(6));
+  const mid = BT.dirFromPic(0.5, 0.5, q, 100, 9 / 16); ok('the middle of the picture of a camera turned 30 degrees left looks 30 degrees left', Math.abs(ang(mid, [-Math.sin(30 * D), 0, -Math.cos(30 * D)])) < 1e-6); }
+
+// 3. the follower on a known path: a target crossing at 10 degrees a second, seen 4 times a second with 0.2 degrees of noise
+{ const f = BT.Follower({ q: 0.005, tau: 4, sigmaDeg: 0.4 }); let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647 - 0.5; };
+  const at = (t) => { const a = (-20 + 10 * t) * D, e = 15 * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
+  for (let t = 0; t <= 3; t += 0.25) { const d = at(t), n = [d[0] + rnd() * 0.007, d[1] + rnd() * 0.007, d[2]], l = Math.hypot(...n); f.see(t, n.map((v) => v / l), 1); }
+  const now = ang(f.at(3.1), at(3.1)), ahead = ang(f.at(4.0), at(4.0)), v = f.vectors(3);
+  ok('following a steady crossing: where it is now, within 0.3 degrees', now < 0.3, now.toFixed(3));
+  ok('and where it will be in a second, within 1 degree', ahead < 1, ahead.toFixed(3));
+  ok('its velocity vector reads about 9.7 degrees a second across (10 on the turning circle at 15 degrees up)', Math.abs(Math.hypot(v.velocity.across, v.velocity.up) - 10 * Math.cos(15 * D)) < 1, Math.hypot(v.velocity.across, v.velocity.up).toFixed(2)); }
+
+// a sky seen by a camera: brightness from the direction (a soft texture that does not move), with a dark dot at a direction
+const W0 = 640, H0 = 360, ACROSS = 104, DELAY = 60;
+function picture(q, dot) {
+  const k = 2 * Math.tan((ACROSS * D) / 2), data = new Uint8Array(W0 * H0);
+  for (let y = 0; y < H0; y++) for (let x = 0; x < W0; x++) {
+    const d = BT.dirFromPic((x + 0.5) / W0, (y + 0.5) / H0, q, ACROSS, H0 / W0), az = Math.atan2(d[0], -d[2]), el = Math.asin(d[1]);
+    let l = 170 + 30 * Math.sin(az * 9) * Math.cos(el * 7) + 25 * Math.sin(az * 23 + el * 11) + (el < 0.02 ? -90 : 0); // (clouds, and a dark horizon below 1 degree)
+    if (dot && ang(d, dot) < 0.45) l = 40;
+    data[y * W0 + x] = Math.max(0, Math.min(255, l));
+  }
+  return { width: W0, height: H0, data };
+}
+
+// 4. the whole tracker: a camera turning left at about 15 degrees a second, unevenly, follows a dot crossing at 12 degrees a second; it is
+// told the lens is 100 degrees wide and has no idea of the delay, and must learn both
+{ const bt = BT.create({ across: 100, aspect: H0 / W0, delayMs: 0, learn: true });
+  const dotAt = (t) => { const a = (-8 - 12 * t) * D, e = 18 * D; return [Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)]; };
+  const camAt = (t) => qYaw(5 + 15 * t + 6 * Math.sin(t * 5)); // (a head turns unevenly; at a steady speed the delay cannot be learnt at all: the turn between two pictures is then the same whatever the delay)
+  const run = (tracker) => { let found = 0, afterLearnt = 0, foundAfter = 0, errs = [], targets = [];
+    let hm = 0; // (the head's turn is given as it happens, 60 times a second, up to each picture's arrival)
+    for (let ms = 250; ms <= 6000; ms += 250) {
+      for (; hm <= ms; hm += 16) tracker.head(hm, camAt(hm / 1000));
+      const tp = (ms - DELAY) / 1000, learnt = tracker.calibration.learnt; targets = tracker.frame(picture(camAt(tp), dotAt(tp)), ms);
+      if (learnt) afterLearnt++; if (targets.length) { found++; if (learnt) foundAfter++; errs.push(ang(targets[0].dir, dotAt(ms / 1000))); }
+    }
+    errs.sort((a, b) => a - b); return { found, afterLearnt, foundAfter, errs, targets }; };
+  const r1 = run(bt), c = bt.calibration, errs = r1.errs, targets = r1.targets;
+  ok('it learns the lens: 104 degrees (within 2)', Math.abs(c.across - 104) <= 2, c.across);
+  ok('and the delay: 60 ms (within 10)', Math.abs(c.delayMs - 60) <= 10, c.delayMs);
+  ok('once it has learnt them, the dot is followed in at least 3 looks of 4 (3 sightings first to believe it)', r1.foundAfter >= 0.75 * r1.afterLearnt - 3, r1.foundAfter + ' of ' + r1.afterLearnt + ' looks after learning; ' + r1.found + ' of 24 in all');
+  const bt2 = BT.create({ across: 100, aspect: H0 / W0, delayMs: 0, learn: true }); bt2.calibration = c; const r2 = run(bt2);
+  ok('a tracker given what was learnt (as a phone keeps it) follows the dot in at least 20 of 24 looks', r2.found >= 20, r2.found + ' of 24');
+  ok('the box is within 1 degree of the dot (median)', errs.length && errs[errs.length >> 1] < 1, errs.length ? errs[errs.length >> 1].toFixed(3) : '-');
+  ok('only one target: the textured sky, turning, gives no false ones', targets.length === 1, targets.length);
+  const p = bt.toPicture(targets[0].dir, 6000); ok('and its place in the picture now is inside the picture', p && p.cx > 0 && p.cx < 1 && p.cy > 0 && p.cy < 1, p && p.cx.toFixed(3) + ', ' + p.cy.toFixed(3)); }
+
+// 5. no dot: a turning camera over the textured sky finds nothing
+{ const bt = BT.create({ across: 104, aspect: H0 / W0, delayMs: 60, learn: false }); let any = 0;
+  let hm = 0; for (let ms = 250; ms <= 3000; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, qYaw(20 * hm / 1000)); any += bt.frame(picture(qYaw(20 * (ms - 60) / 1000), null), ms).length; }
+  ok('a plain textured sky with the camera turning: no targets', any === 0, any); }
+
+console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);

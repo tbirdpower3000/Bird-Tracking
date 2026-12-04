@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>BirdTrack: follow things in the sky with a phone</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #wrap { position: fixed; inset: 0; } video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #panel { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 10px 12px; background: #000a; border-radius: 10px; font-size: 14px; }
+  button { font: inherit; padding: 10px 18px; border: 0; border-radius: 8px; background: #ffd88a; color: #111; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="wrap"><video id="cam" playsinline muted></video><canvas id="over"></canvas></div>
+<div id="panel"><button id="go">Start</button> <span id="status">Point the back camera at the sky. Uses only birdtrack.js, the camera and the motion sensor.</span></div>
+<script src="birdtrack.js"></script>
+<script>
+(function () {
+  'use strict';
+  // The phone's turn from its motion sensor, as a quaternion for a camera looking out of the back of the phone
+  // (the same sum as three.js's device-orientation controls: Euler YXZ of beta, alpha, -gamma, then a quarter turn about x
+  // so the camera looks out of the back, then the screen's own turn).
+  const D = Math.PI / 180;
+  const fromEuler = (x, y, z) => { const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2), s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
+    return { x: s1 * c2 * c3 + c1 * s2 * s3, y: c1 * s2 * c3 - s1 * c2 * s3, z: c1 * c2 * s3 - s1 * s2 * c3, w: c1 * c2 * c3 + s1 * s2 * s3 }; };
+  const mul = (a, b) => ({ w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w });
+  const turnOf = (e) => { const scr = ((window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0) * D;
+    let q = fromEuler((e.beta || 0) * D, (e.alpha || 0) * D, -(e.gamma || 0) * D); q = mul(q, { x: -Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 }); return mul(q, { x: 0, y: 0, z: Math.sin(-scr / 2), w: Math.cos(-scr / 2) }); };
+  const $ = (id) => document.getElementById(id), vid = $('cam'), cv = $('over'), g = cv.getContext('2d');
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('birdtrackCalibration') || 'null'); } catch (e) { return null; } })();
+  let bt = null, lastLook = 0;
+  $('go').onclick = async () => {
+    try {
+      if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false });
+      vid.srcObject = stream; await vid.play();
+    } catch (e) { $('status').textContent = 'The camera or the motion sensor was not allowed: ' + (e.message || e); return; }
+    bt = BirdTrack.create({ across: 100, aspect: vid.videoHeight / vid.videoWidth, lead: 1 }); if (saved) bt.calibration = saved;
+    window.addEventListener('deviceorientation', (e) => bt.head(performance.now(), turnOf(e)));
+    $('go').hidden = true; requestAnimationFrame(tick);
+  };
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!bt || vid.readyState < 2) return;
+    if (now - lastLook >= 250) { lastLook = now; bt.frame(vid, now); const c = bt.calibration; if (c.learnt) localStorage.setItem('birdtrackCalibration', JSON.stringify(c)); }
+    // draw: a box on each target, an arrow along its velocity, and a ring where it will be in a second
+    cv.width = innerWidth; cv.height = innerHeight; g.clearRect(0, 0, cv.width, cv.height);
+    const vw = vid.videoWidth, vh = vid.videoHeight, s = Math.max(cv.width / vw, cv.height / vh), ox = (cv.width - vw * s) / 2, oy = (cv.height - vh * s) / 2; // (the picture is shown cropped to fill the screen)
+    const place = (d) => { const p = bt.toPicture(d, now); return p ? [ox + p.cx * vw * s, oy + p.cy * vh * s] : null; };
+    const ts = bt.targets(now);
+    ts.forEach((t) => { const a = place(t.dir), b = place(t.ahead); if (!a) return;
+      g.lineWidth = 3; g.strokeStyle = t.age < 0.35 ? '#ffc94a' : '#ffc94a88'; g.strokeRect(a[0] - 18, a[1] - 18, 36, 36);
+      if (b) { g.strokeStyle = '#9dffb0'; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.beginPath(); g.arc(b[0], b[1], 10, 0, 7); g.stroke(); } });
+    const c = bt.calibration;
+    $('status').textContent = ts.length ? ts.length + ' followed; fastest ' + Math.round(Math.max(...ts.map((t) => t.speed))) + ' degrees a second' : 'Looking for something moving in the sky...';
+    $('status').textContent += c.learnt ? ' · lens ' + c.across + ' degrees, delay ' + c.delayMs + ' ms (learnt)' : ' · learning the lens and the delay: turn the phone a little';
+  }
+})();
+</script>
+</body>
+</html>

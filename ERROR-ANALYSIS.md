@@ -87,3 +87,28 @@ is now the largest source of error, and the next thing to improve.
   tried there.
 
 Data and full tables: `D:\bird-tracking-data\analysis2\` on the development PC (`report.md`, `flights.csv`, `looks.csv`).
+
+## 4. A better path-follower, and the standalone tracker
+
+The path-follower was replaced by a Kalman filter (`lead.js`, and the same filter in `birdtrack.js`). It keeps each
+target as a centre point with two vectors from it, velocity and acceleration. Its settings were chosen by replaying
+recorded flights (`tune.cjs`) on seed 1 only, and then measured on seeds 2 and 3. While on the right target, on the test
+flights:
+
+| Path-follower | Box now (median) | Ring 1 s ahead (median) | Box within 3 degrees | Ring within 3 degrees |
+|---|---|---|---|---|
+| VR Portal's path fit (2.96.0) | 1.24 | 3.73 | 65% | 26% |
+| Kalman, centre and vectors | 0.96 | 2.64 | 73% | 38% |
+
+Then three whole trackers were compared on seeds 2 and 3, 48 flights each:
+
+| Tracker | Right sightings | False per 100 looks | Box now (median) | Ring 1 s ahead (median) |
+|---|---|---|---|---|
+| VR Portal today (speck finder, path fit) | 16.4% (15.3 to 17.6) | 1.4 (1.0 to 1.8) | 1.83 | 24.0 |
+| VR Portal with the motion finder, both corrections and the Kalman follower | 34.1% (32.6 to 35.6) | 1.9 (1.5 to 2.4) | 0.48 | 4.8 |
+| BirdTrack library, on its own, learning the lens and delay itself | 22.1% (20.8 to 23.5) | 0.0 (0.0 to 0.1) | 0.28 | 3.7 |
+
+The improved tracker finds the most: 21.2 more points of right sightings than today's, flight by flight (95% range
++16.6 to +26.0). The library is the most accurate, and in 48 flights it never followed something that was not there.
+It finds fewer, because it waits for 3 sightings before it believes a target. It cannot be compared with the others on
+the error-as-an-arrow table: it reports its own smoothed position, not each raw sighting.

@@ -5,6 +5,30 @@ Bird tracker in [VR Portal](https://github.com/tbirdpower3000/VR-Portal).
 
 Open it: https://tbirdpower3000.github.io/Bird-Tracking/
 
+## The BirdTrack library
+
+`birdtrack.js` is the tracker on its own. It has no dependencies and does not need VR Portal or three.js, so it can be
+used in any web page, in a worker, or in Node.
+
+```js
+const bt = BirdTrack.create({ across: 100, aspect: 9 / 16, lead: 1 });
+bt.head(timeMs, quaternion);         // the camera's turn, as often as it is known (a phone's motion sensor, a headset)
+const targets = bt.frame(video, timeMs);   // a camera picture as it arrives: a video, a canvas, or { width, height, data }
+// targets: [{ id, dir, velocity, acceleration, speed, ahead, hits, age, sure }] ; bt.at(id, timeMs) at any moment
+localStorage.setItem('cal', JSON.stringify(bt.calibration));   // the lens width and camera delay it learnt
+```
+
+Each target is a centre point with two vectors starting from it, velocity and acceleration, kept by a Kalman filter.
+Sightings come from a motion finder that allows for the camera's own turn. The library learns the lens's width and the
+camera's delay from the pictures. It can follow several targets at once.
+
+- `birdtrack.test.cjs` checks it in Node, with pictures made from plain numbers (`npm test`). GitHub runs the checks
+  after every push.
+- `example.html` is a plain web page that uses only the library, the phone's camera and its motion sensor. It has not
+  been tried on a phone yet.
+
+Install it in another project with `npm install github:tbirdpower3000/Bird-Tracking`.
+
 ## What it does
 
 A bird or a drone flies by simple physics. The phone camera's picture is drawn as the phone would take it: its field
@@ -46,7 +70,9 @@ The phone is an iPhone 15 Pro using its ultra-wide camera, as the VR Portal home
 - `models.js`: the shapes.
 - `spec.json`: the targets, the phone, the wind and the person.
 - `index.html`: the simulator.
-- `motion.js`: a motion finder, on trial beside VR Portal's speck finder (see below).
+- `birdtrack.js`, `birdtrack.test.cjs`, `example.html`: the standalone tracker (see above).
+- `motion.js`, `lead.js`: the motion finder and the Kalman follower as tried inside VR Portal's tracker in the simulator.
+- `tune.cjs`: chooses the follower's settings by replaying recorded flights (tuned on one seed, tested on others).
 - `sim-drone.json` and `summarise.cjs`: running every flight by script and turning the results into tables.
 - `world.js`, `dataset.js`, `data.html` and `make-data.cjs`: training pictures (see below).
 
