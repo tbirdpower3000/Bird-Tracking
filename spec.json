@@ -1,0 +1,32 @@
+{
+  "about": "What the simulator models. Sizes and speeds are public figures (sources in the notes beside each); the flight behaviour (bank, climb) and colours are general assumptions. These are general shapes for sighting tests, not copies of any real aircraft.",
+  "targets": {
+    "mini": { "name": "Mini quadcopter (DJI Mini class)", "kind": "quad", "span": 0.25, "mass": 0.249, "maxSpeed": 16, "maxTilt": 30, "thrustToWeight": 2.2, "attitudeTime": 0.1, "colour": "#3a3d42", "flights": ["hover", "pass", "approach", "orbit"], "source": "DJI Mini class: under 250 g, about 0.25 m across" },
+    "mavic": { "name": "Quadcopter (DJI Mavic 3 class)", "kind": "quad", "span": 0.38, "mass": 0.895, "maxSpeed": 21, "maxTilt": 35, "thrustToWeight": 2.5, "attitudeTime": 0.1, "colour": "#55585d", "flights": ["hover", "pass", "approach", "orbit"], "source": "dji.com Mavic 3 specs: 895 g, 380 mm diagonal, 21 m/s in S mode" },
+    "lancet": { "name": "Loitering drone, cross wings (Lancet type)", "kind": "lancet", "span": 1.0, "length": 1.65, "cruise": 30.5, "minSpeed": 22, "maxSpeed": 40, "diveSpeed": 83, "maxBank": 45, "maxClimb": 6, "maxDive": 90, "colour": "#6d7360", "flights": ["cross", "overhead", "loiter", "dive"], "source": "public figures: about 1.65 m long; 110 km/h cruising, about 300 km/h diving; wing figures differ between sources (up to 1.65 m), 1.0 m used here" },
+    "shahed": { "name": "Delta-wing drone (Shahed type)", "kind": "delta", "span": 2.5, "length": 3.5, "cruise": 51, "minSpeed": 35, "maxSpeed": 52, "maxBank": 30, "maxClimb": 5, "maxDive": 10, "colour": "#2b2d30", "flights": ["cross", "overhead", "loiter"], "source": "CSIS, RUSI: about 3.5 m long, 2.5 m across, about 185 km/h" },
+    "pigeon": { "name": "Pigeon", "kind": "bird", "span": 0.65, "length": 0.32, "cruise": 14, "minSpeed": 8, "maxSpeed": 20, "maxBank": 50, "maxClimb": 3, "maxDive": 6, "flapHz": 5, "colour": "#6a6c74", "flights": ["pass", "orbit", "approach"] },
+    "crow": { "name": "Crow", "kind": "bird", "span": 1.0, "length": 0.48, "cruise": 12, "minSpeed": 7, "maxSpeed": 18, "maxBank": 50, "maxClimb": 3, "maxDive": 6, "flapHz": 3.5, "colour": "#1c1c1f", "flights": ["pass", "orbit", "approach"] },
+    "gull": { "name": "Gull (white)", "kind": "bird", "span": 1.25, "length": 0.55, "cruise": 11, "minSpeed": 7, "maxSpeed": 18, "maxBank": 50, "maxClimb": 3, "maxDive": 6, "flapHz": 3, "colour": "#e9eaec", "wingColour": "#a9adb3", "flights": ["pass", "orbit", "approach"] }
+  },
+  "wind": { "speed": 4, "from": 250, "gust": 1.2 },
+  "phone": {
+    "name": "iPhone 15 Pro, back ultra-wide camera",
+    "width": 1280,
+    "height": 720,
+    "fps": 60,
+    "across": 108,
+    "acrossNote": "Apple: 13 mm, 120 degrees corner to corner; on a 4:3 sensor that is 106 to 108 degrees across, and a 16:9 picture keeps the full width. The home tells the tracker 100.",
+    "toldAcross": 100,
+    "latencyMs": 60,
+    "exposureMs": 6
+  },
+  "holder": { "eyeHeight": 1.6, "reactionS": 0.25, "maxTurnDegS": 120, "tremorDeg": 0.4 },
+  "tracker": { "lead": 1, "minScore": 0.5 },
+  "methods": ["recogniser", "speck", "sky"],
+  "methodNotes": {
+    "recogniser": "the home's Follow: anything (the phone's object recogniser, as it is)",
+    "speck": "the home's Follow: drones (the engine's speck finder, VRE.speck, as it is)",
+    "sky": "the simulator's own sky finder, full-size picture, looking round where the target should be: a yardstick"
+  }
+}
