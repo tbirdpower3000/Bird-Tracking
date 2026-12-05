@@ -19,6 +19,7 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 | BirdTrack 0.4.1, sensor error | 2026-12-05 | 48 (2,3) | 54.1% (52.5 to 55.6) | 5.4 (4.7 to 6.2) | 0.40 | 3.5 | 33 |
 | BirdTrack 0.5.0, sensor error | 2026-12-05 | 48 (2,3) | 54.2% (52.6 to 55.7) | 0.8 (0.5 to 1.1) | 0.35 | 1.9 | 34 |
 | BirdTrack 0.5.0 | 2026-12-05 | 48 (2,3) | 51.3% (49.7 to 52.9) | 0.1 (0.0 to 0.3) | 0.20 | 1.9 | 34 |
+| VR Portal 2.99.3 tracker | 2026-12-05 | 48 (2,3) | 47.9% (46.0 to 49.7) | 0.2 (0.1 to 0.4) | 0.20 | 2.6 | - |
 
 ## Change from the run before
 
@@ -36,6 +37,7 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 | BirdTrack 0.4.1, sensor error | VR Portal 2.97.0 tracker | 48 | no clear change: +4.49 (-1.60 to +11.78) | worse: +4.09 (+2.60 to +5.77) | worse: +8.34 (+3.38 to +13.75) | worse: +7.18 (+2.52 to +13.01) |
 | BirdTrack 0.5.0, sensor error | BirdTrack 0.4.1, sensor error | 48 | no clear change: +0.28 (-1.11 to +1.59) | better: -3.35 (-4.99 to -1.92) | better: -7.47 (-12.77 to -2.96) | better: -6.03 (-11.51 to -1.78) |
 | BirdTrack 0.5.0 | BirdTrack 0.5.0, sensor error | 48 | no clear change: -4.08 (-11.13 to +1.54) | better: -0.68 (-1.22 to -0.17) | better: -0.16 (-0.25 to -0.07) | no clear change: -0.61 (-1.44 to +0.49) |
+| VR Portal 2.99.3 tracker | BirdTrack 0.5.0 | 48 | no clear change: -0.83 (-3.07 to +1.48) | no clear change: +0.03 (-0.32 to +0.35) | worse: +0.04 (+0.01 to +0.08) | no clear change: +0.47 (-0.06 to +1.03) |
 
 ## Right sightings by target
 
@@ -54,6 +56,7 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 | BirdTrack 0.4.1, sensor error | 77% | 69% | 17% | 81% | 73% | 62% | 60% |
 | BirdTrack 0.5.0, sensor error | 79% | 68% | 18% | 78% | 75% | 64% | 59% |
 | BirdTrack 0.5.0 | 80% | 71% | 22% | 60% | 57% | 68% | 59% |
+| VR Portal 2.99.3 tracker | 78% | 71% | 19% | 51% | 50% | 68% | 60% |
 
 ## What each run changed
 
@@ -70,3 +73,4 @@ Every test run of the simulator kept with `python track.py add`, in order, and t
 - **BirdTrack 0.4.1, sensor error**: 0.4.1's methods (correction off) with a realistic motion-sensor error (?gyro=1: readings stamped about 8 ms off, a slow drift, a little noise), scored as the wearer sees it.
 - **BirdTrack 0.5.0, sensor error**: The same error, with the turn between pictures put right from the pictures (refine).
 - **BirdTrack 0.5.0**: 0.5.0 with an exact sensor, as the earlier runs.
+- **VR Portal 2.99.3 tracker**: VR Portal's Bird tracker with BirdTrack 0.5.0 inside the engine (exact sensor, as the simulator gives VR Portal its head).
