@@ -48,6 +48,10 @@ How it works:
   longest pause between pictures fell from 67 ms to 17 ms (60 pictures a second throughout), and from 300 ms to 17 ms with
   the page's processor slowed four times; the page now spends about 0.1 ms on each look. It gives the same targets as the
   plain tracker. Sky Tracker uses it from 1.1.0.
+- **The graphics chip.** In the background thread, where WebGPU is offered (Safari from iOS 26, Chrome), the heaviest step,
+  lining each pixel up with the last picture and comparing, runs on the graphics chip, with the same answer. In Chrome on
+  an RTX 3060 a whole look took 13 ms instead of 21 at 640 across, 40 instead of 128 at 1280, and 85 instead of 429 at
+  1920. `bt.gpu` says where it was done.
 - **Still things.** Something that stays put in the sky is found once the camera has turned a little. Marks on the
   lens are ignored.
 

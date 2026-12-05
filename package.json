@@ -1,6 +1,6 @@
 {
   "name": "birdtrack",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Find and follow small things in the sky, such as birds, from a moving camera: a motion finder and a spot finder that allow for the camera's turn, a Kalman follower, and self-calibration of the lens width and camera delay. No dependencies.",
   "main": "birdtrack.js",
   "license": "Apache-2.0",
