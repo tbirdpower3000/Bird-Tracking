@@ -57,7 +57,7 @@
 <script>
 (function () {
   'use strict';
-  const VERSION = '1.0.0', D = Math.PI / 180;
+  const VERSION = '1.1.0', D = Math.PI / 180;
   const $ = (id) => document.getElementById(id), vid = $('cam'), over = $('over'), g = over.getContext('2d'), demoCv = $('demoSrc');
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 
@@ -79,7 +79,8 @@
   // side (24 mm equivalent, 16:9); the tracker refines it from the pictures
   function makeTracker() {
     const vw = src.videoWidth || src.width, vh = src.videoHeight || src.height; shape = vw >= vh ? 'landscape' : 'portrait';
-    bt = BirdTrack.create({ width, across: mode === 'demo' ? 60 : (shape === 'landscape' ? 74 : 46), aspect: vh / vw, lead: 1, learn: mode !== 'demo' });
+    if (bt && bt.stop) bt.stop(); // (the old tracker's background thread, when the phone is turned)
+    bt = BirdTrack.worker({ width, across: mode === 'demo' ? 60 : (shape === 'landscape' ? 74 : 46), aspect: vh / vw, lead: 1, learn: mode !== 'demo' });
     const saved = mode === 'demo' ? null : store.get('skytracker-cal-' + shape); if (saved) bt.calibration = saved;
   }
 
@@ -123,7 +124,7 @@
     const vw = src.videoWidth || src.width, vh = src.videoHeight || src.height;
     if ((vw >= vh ? 'landscape' : 'portrait') !== shape) makeTracker(); // (the phone was turned: the camera's picture changed shape)
     if (now - lastLook >= every) {
-      lastLook = now; const t0 = performance.now(); bt.frame(src, now); const ms = performance.now() - t0;
+      lastLook = now; const t0 = performance.now(); bt.frame(src, now); const ms = bt.inWorker ? bt.lookMs || 0 : performance.now() - t0; /* (1.1.0: the looking is done in a background thread, so the picture never waits for it; its own time is what is reported) */
       looks.push(ms); if (looks.length > 300) looks.shift(); stat.looks++;
       // keep up on a slower phone: look less often, and at 320 across if a look takes over 80 ms
       const m = median(looks.slice(-20)); every = Math.max(150, Math.min(500, 3 * (m || 0)));
@@ -170,7 +171,7 @@
   }
 
   function stop() {
-    running = false; if (vid.srcObject) { vid.srcObject.getTracks().forEach((t) => t.stop()); vid.srcObject = null; }
+    running = false; if (bt && bt.stop) bt.stop(); if (vid.srcObject) { vid.srcObject.getTracks().forEach((t) => t.stop()); vid.srcObject = null; }
     window.removeEventListener('deviceorientation', onTurn); if (wake) { wake.release().catch(() => {}); wake = null; }
     $('view').hidden = true; $('topbar').hidden = true; $('botbar').hidden = true; $('sheet').hidden = true; $('intro').hidden = false; demoCv.style.display = 'none'; vid.hidden = false;
   }

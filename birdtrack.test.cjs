@@ -151,4 +151,20 @@ function cloudy(q, dt) { const W1 = 640, H1 = 360, data = new Uint8Array(W1 * H1
   for (let ms = 250; ms <= 2000; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, cam(hm / 1000)); bt.frame(twoDots(cam((ms - DELAY) / 1000), []), ms); }
   const f = bt.turnFix; ok('with the sensor exact, the correction stays out of the way (no correction, or under a tenth of a degree)', f.used === 0 || Math.hypot(f.across, f.up) < 0.1, JSON.stringify(f)); }
 
-console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
+// 15 (BirdTrack 0.6.0): the background-worker form gives the same targets as the plain tracker. Node has no Web Worker, so a
+// stand-in runs the worker's code in this process and passes messages between them later, copied, as a browser does.
+class FakeWorker { constructor(text) { const outer = this, inner = { postMessage: (m) => setImmediate(() => outer.onmessage && outer.onmessage({ data: structuredClone(m) })), onmessage: null };
+    this.inner = inner; new Function('self', text)(inner); }
+  postMessage(m) { setImmediate(() => this.inner.onmessage && this.inner.onmessage({ data: structuredClone(m) })); } terminate() {} }
+(async () => {
+  const cam = (t) => qYaw(4 + 10 * t + 4 * Math.sin(t * 3)), dot = (t) => sky(-10 + 12 * t, 18), opts = { across: ACROSS, aspect: 9 / 16, delayMs: DELAY, learn: false };
+  const a = BT.create(opts), b = BT.worker(Object.assign({ Worker: FakeWorker }, opts)); let hm = 0, worst = 0, both = 0, returnsAtOnce = true;
+  for (let ms = 250; ms <= 3500; ms += 250) { for (; hm <= ms; hm += 16) { a.head(hm, cam(hm / 1000)); b.head(hm, cam(hm / 1000)); }
+    const p = twoDots(cam((ms - DELAY) / 1000), [dot((ms - DELAY) / 1000)]); a.frame(p, ms); const r = b.frame(p, ms); if (r && typeof r.then === 'function') returnsAtOnce = false; await b.idle();
+    const ta = a.targets(ms + 40), tb = b.targets(ms + 40); if (ta.length && tb.length) { both++; worst = Math.max(worst, ang(ta[0].dir, tb[0].dir), ang(ta[0].ahead, tb[0].ahead)); } else if (ta.length !== tb.length) worst = 99; }
+  ok('the worker form: frame returns at once, and once each look is done its targets are the same as the plain tracker (now and a second ahead, within a thousandth of a degree)', b.inWorker && returnsAtOnce && both >= 8 && worst < 0.001, both + ' looks compared, worst ' + worst.toExponential(1));
+  const c = BT.worker(Object.assign({ Worker: FakeWorker }, opts)); hm = 0; for (; hm <= 300; hm += 16) c.head(hm, cam(hm / 1000)); c.frame(twoDots(cam(0.2), []), 250); c.frame(twoDots(cam(0.25), []), 300); await c.idle();
+  ok('a picture that comes while a look is still being worked out is let go, not queued', c.skipped === 1, c.skipped);
+  const d = BT.worker(Object.assign({ Worker: null }, opts)); ok('with no worker to be had, it is the plain tracker', d.inWorker === false && typeof d.frame === 'function');
+  console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
+})();

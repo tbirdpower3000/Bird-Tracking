@@ -1,6 +1,6 @@
 // Sky Tracker's offline copy: the page, the tracker and the icons are kept, and the newest copy is fetched whenever
 // there is a connection (so an update arrives on the next open), falling back to the kept one when there is none.
-const CACHE = 'sky-tracker-1.0.0';
+const CACHE = 'sky-tracker-1.1.0';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', '../birdtrack.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

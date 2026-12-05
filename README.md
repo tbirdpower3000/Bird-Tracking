@@ -43,6 +43,11 @@ How it works:
   it learnt.
 - **A sensor that is not exact.** The motion sensor's turn between two pictures is put right from the pictures, by
   lining up the sky's edges, so a reading a few milliseconds off does not make clouds look like things moving.
+- **Looking in the background.** `BirdTrack.worker(...)` has the same calls but does its looking in a background
+  thread, so the view never waits for it. In a desktop browser with a turning camera and a look four times a second, the
+  longest pause between pictures fell from 67 ms to 17 ms (60 pictures a second throughout), and from 300 ms to 17 ms with
+  the page's processor slowed four times; the page now spends about 0.1 ms on each look. It gives the same targets as the
+  plain tracker. Sky Tracker uses it from 1.1.0.
 - **Still things.** Something that stays put in the sky is found once the camera has turned a little. Marks on the
   lens are ignored.
 
