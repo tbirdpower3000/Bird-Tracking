@@ -186,3 +186,43 @@ of its box error. By target, 0.3.0 against the improved tracker:
 Along the way, the lens-mark rule of 0.2.0 was found to throw away birds circling the person. A head follows them at a
 steady pace, so they stay nearly still in the picture. The rule now needs half a pixel of stillness over 6 sightings with
 5 degrees of turning; until then, a target that has not moved at all in the picture waits.
+
+## 7. BirdTrack 0.5.0: an imperfect motion sensor, and the turn put right from the pictures
+
+Every run before this gave the tracker the head's exact turn. A phone's motion sensor is not exact, so the simulator
+can now add a realistic error (`?gyro=1`):
+- each reading is stamped about 8 ms off its true moment, which is a quarter of a degree while the head turns at 30 degrees
+  a second;
+- the sensor drifts slowly (a random walk of 0.3 degrees in a second);
+- each reading has a little noise (0.05 degrees).
+
+The wearer sees both the room and the box through the same sensor, so a slow drift moves both alike and is no error to
+them. The simulator now scores each target where the wearer's sensor puts it. Scoring against the true direction instead
+had counted harmless drift as misses and made the error look several times worse than it is.
+
+The change follows the fourth recommendation in [RESEARCH.md](RESEARCH.md). The turn between two pictures is put right
+from the pictures themselves: small extra turns, up to about a degree, are tried on the sky's edges, and the one that
+lines them up best is used if it is clearly better. A second idea was tried and dropped: steadying the head's turn used
+to place each sighting by chaining the corrected turns. It was measured worse on six flights (292 right against 302), and
+worse even with an exact sensor.
+
+The same 48 test flights, with the sensor error:
+
+| | 0.4.1 | 0.5.0 |
+|---|---|---|
+| Right sightings | 54.1% (52.5 to 55.6) | 54.2% (52.6 to 55.7) |
+| False per 100 looks | 5.4 (4.7 to 6.2) | 0.8 (0.5 to 1.1) |
+| Box error now (median of flights) | 0.40 degrees | 0.35 degrees |
+| Ring 1 s ahead (median of flights) | 3.5 degrees | 1.9 degrees |
+
+Flight by flight:
+- false sightings fell by 3.4 per 100 looks (95% range 1.9 to 5.0);
+- the box and the ring were clearly closer;
+- right sightings did not clearly change.
+
+With an exact sensor, 0.5.0 gave the same results as 0.4.0 on every flight. Right sightings were a little higher with
+the sensor error (54%) than with an exact sensor (51%). This is not explained; it may come from scoring in the sensor's
+frame.
+
+The size of a real phone's error is a guess here; the phone's report will show how often the correction is used
+(`bt.turnFix`).

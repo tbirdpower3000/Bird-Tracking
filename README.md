@@ -41,6 +41,8 @@ How it works:
   tracker can say where it will be a second from now. Several targets can be followed at once.
 - **Calibrating itself.** It learns the lens's width and the camera's delay from the pictures, and a phone can keep what
   it learnt.
+- **A sensor that is not exact.** The motion sensor's turn between two pictures is put right from the pictures, by
+  lining up the sky's edges, so a reading a few milliseconds off does not make clouds look like things moving.
 - **Still things.** Something that stays put in the sky is found once the camera has turned a little. Marks on the
   lens are ignored.
 
@@ -75,6 +77,7 @@ Every version is measured on the same 48 simulated flights. These results come f
 | BirdTrack 0.2 | 27.4% | 0.0 | 0.20° |
 | BirdTrack 0.3 | 45.9% | 0.0 | 0.25° |
 | BirdTrack 0.4 | 51.3% | 0.1 | 0.20° |
+| BirdTrack 0.5, with a realistic sensor error | 54.2% | 0.8 (5.4 without the correction) | 0.35° |
 
 Every run, and the change from the one before, is in [RESULTS.md](RESULTS.md). Keep a new run with
 `python track.py add <run output> --name "<name>" --note "<what changed>"`, and compare any two with

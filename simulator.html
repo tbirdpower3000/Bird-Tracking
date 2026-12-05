@@ -119,6 +119,7 @@
     if (model) scene.remove(model.group); model = TargetModels.build(THREE, tg); scene.add(model.group);
     const hist = [], heads = [], leadChecks = [];
     const st = { rows: [], sightErr: [], falseAt: [], looks: 0, seen: 0, right: 0, falses: 0, byPx: {}, shown: 0, frames: 0, nowErr: [], leadErr: [], losses: 0, names: {}, lookMs: [] };
+    const Es = []; const seenAs = (v, i) => { const e = Es[i]; return e ? v.applyQuaternion(e) : v; }; // (a direction as the wearer's sensor puts it, at frame i)
     let yaw = 0, pitch = 0, trem = [0, 0], wasShown = false, f = 0, t = 0, now = 0, picInfo = null, picQ = null; const PICQ = new URLSearchParams(location.search).get('motionpicq') === '1', HEADLAG = new URLSearchParams(location.search).get('headlag') === '1', AUTO = new URLSearchParams(location.search).get('motionauto') === '1', SIGHTLAG = new URLSearchParams(location.search).get('sightlag') === '1', QS = new URLSearchParams(location.search), LEADK = QS.get('lead') === 'kalman'; /* (?motionpicq=1: the motion finder is given the head's turn when the picture was taken, not when it is looked at) */
     { const d0 = dirTo(sim.p); yaw = Math.atan2(-d0.x, -d0.z); pitch = Math.asin(d0.y); }
     const lat = Math.round(PH.latencyMs / 1000 * FPS), expN = Math.max(1, Math.round(PH.exposureMs / 4));
@@ -131,7 +132,7 @@
       takePicture(frames, heads[fi]); picQ = heads[fi];
       const tp = hist[fi], pw = new THREE.Vector3(tp.p[0], tp.p[1], tp.p[2]).project(cam), dist = Math.hypot(tp.p[0] - EYE.x, tp.p[1] - EYE.y, tp.p[2] - EYE.z);
       const size = Math.max(tg.span, tg.length || 0), px = drawnPx(), inPic = pw.z < 1 && Math.abs(pw.x) < 1 && Math.abs(pw.y) < 1;
-      picInfo = { dir: dirTo(tp.p), dist, px, inPic, pp: inPic ? [(pw.x + 1) / 2, (1 - pw.y) / 2] : null, ang: size / dist };
+      picInfo = { dir: seenAs(dirTo(tp.p), fi), dist, px, inPic, pp: inPic ? [(pw.x + 1) / 2, (1 - pw.y) / 2] : null, ang: size / dist };
     };
     let B = null;
     const motionF = MotionFinder({ w: +new URLSearchParams(location.search).get('motionw') || 320, cal: new URLSearchParams(location.search).get('motionwarm') === '1' ? savedCal : null }); /* (?motionwarm=1: what an earlier flight learnt about the lens and delay is kept, as the phone would keep it) */
@@ -146,13 +147,23 @@
     if (method === 'birdtrack') {
       // the standalone library (birdtrack.js), seen through the same few fields the measuring below reads from VR Portal's tracker
       const REC = QS.get('btrec') === '1'; /* (?btrec=1: the phone's object recogniser runs too, its boxes given to BirdTrack as an outside method) */
-      const bt = BirdTrack.create({ spots: QS.get('btspots') !== '0', width: +QS.get('btw') || 640, stills: QS.get('btstills') !== '0', faintSightings: QS.get('btfaint') !== '0', across: PH.toldAcross, aspect: H / W, lead: spec.tracker.lead, q: +QS.get('leadq') || 0.005, tau: +QS.get('leadtau') || 4, sigmaDeg: +QS.get('leadsig') || 0.4 });
+      const bt = BirdTrack.create({ refine: QS.get('btrefine') !== '0', spots: QS.get('btspots') !== '0', width: +QS.get('btw') || 640, stills: QS.get('btstills') !== '0', faintSightings: QS.get('btfaint') !== '0', across: PH.toldAcross, aspect: H / W, lead: spec.tracker.lead, q: +QS.get('leadq') || 0.005, tau: +QS.get('leadtau') || 4, sigmaDeg: +QS.get('leadsig') || 0.4 });
       if (savedBT) bt.calibration = savedBT; if (QS.get('btcal')) { const c = QS.get('btcal').split(','); bt.calibration = { across: +c[0], delayMs: +c[1], learnt: true }; } /* (?btcal=108,70: start from a calibration) */ let lastLook = -1e9, prim = null, primHits = 0; const toV = (d) => new THREE.Vector3(d[0], d[1], d[2]);
+      // (?gyro=1, 2 ...) the phone's motion sensor is not perfect: what the tracker is told of the head's turn has three errors, each
+      // times the given number: a reading stamped up to about 8 ms off its true moment (the head turning 30 degrees a second makes that
+      // a quarter of a degree), a slow drift of the sensor (a random walk of 0.3 degrees in a second), and a little noise on each reading
+      // (0.05 degrees). Its own seeded random numbers, so a flight is the same flight with or without it. Off: the true head, as before.
+      const GY = +QS.get('gyro') || 0, gr = DroneSim.rng(seed * 13 + 5), drift = [0, 0, 0], eul = new THREE.Euler(), qe = new THREE.Quaternion(), qa = new THREE.Quaternion();
+      const sensed = (i) => { if (!GY) return heads[i]; const j = (8 / (1000 / FPS)) * GY * DroneSim.gauss(gr), k = Math.max(0, Math.min(i, i + j)), k0 = Math.floor(k), k1 = Math.min(i, k0 + 1); qa.copy(heads[k0]).slerp(heads[k1], k - k0);
+        for (let a = 0; a < 3; a++) drift[a] += 0.3 * D * GY * Math.sqrt(DT) * DroneSim.gauss(gr);
+        eul.set(drift[0] + 0.05 * D * GY * DroneSim.gauss(gr), drift[1] + 0.05 * D * GY * DroneSim.gauss(gr), drift[2] + 0.05 * D * GY * DroneSim.gauss(gr), 'YXZ'); const out = qe.setFromEuler(eul).premultiply(qa).clone(); Es[i] = out.clone().multiply(heads[i].clone().invert()); return out; };
+      // (each frame's sensor error as a turn of the whole room, Es: the wearer sees the room and the box through the same sensor, so a
+      // target is scored against where it is in that room; a steady drift moves both alike and is no error to them, a jitter is)
       const pick = (ms) => { const ts = bt.targets(ms); return (prim != null && ts.find((x) => x.id === prim)) || ts[0] || null; };
       B = { looks: 0, seen: 0, lead: spec.tracker.lead, bt, stop() {}, k: {
           get n() { return prim != null && pick(now) ? 1 : 0; }, at(t) { const d = prim != null ? bt.at(prim, t * 1000) : null; return d ? toV(d) : new THREE.Vector3(0, 0, -1); },
           age(t) { const x = pick(t * 1000); return x ? x.age : 1e9; }, past() { const x = pick(now); return x ? [toV(bt.at(x.id, now - x.age * 1000))] : []; } },
-        update(nowMs) { bt.head(nowMs, heads[heads.length - 1]); if (nowMs - lastLook >= 250) { lastLook = nowMs; B.looks++; draw(); let extra = null; if (REC) { const res = det.detectForVideo(pic, nowMs); extra = ((res && res.detections) || []).map((d) => { const bb = d.boundingBox, c = d.categories && d.categories[0]; return bb && c ? { cx: (bb.originX + bb.width / 2) / W, cy: (bb.originY + bb.height / 2) / H, w: bb.width / W, h: bb.height / H, score: c.score, name: c.categoryName } : null; }).filter(Boolean); }
+        update(nowMs) { bt.head(nowMs, sensed(heads.length - 1)); if (nowMs - lastLook >= 250) { lastLook = nowMs; B.looks++; draw(); let extra = null; if (REC) { const res = det.detectForVideo(pic, nowMs); extra = ((res && res.detections) || []).map((d) => { const bb = d.boundingBox, c = d.categories && d.categories[0]; return bb && c ? { cx: (bb.originX + bb.width / 2) / W, cy: (bb.originY + bb.height / 2) / H, w: bb.width / W, h: bb.height / H, score: c.score, name: c.categoryName } : null; }).filter(Boolean); }
           const tf0 = performance.now(), ts = bt.frame(pic, nowMs, extra); st.lookMs.push(performance.now() - tf0); const truthP = picInfo.dir, tolP = Math.max(1.5 * D, 2 * picInfo.ang), per = {}; ['motion', 'spots', 'still', 'external'].forEach((m) => { const mine = bt.rawSightings.filter((q) => q.method === m); if (!mine.length && !(m === 'motion' || (m === 'spots' && QS.get('btspots') !== '0') || (m === 'external' && REC))) return; let best = null; mine.forEach((q) => { const a = new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(truthP); if (best == null || a < best) best = a; }); per[m] = { n: mine.length, hit: best != null && best < tolP && picInfo.inPic ? 1 : 0, err: best != null && best < tolP ? +(best / D).toFixed(3) : null, falses: mine.filter((q) => new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(truthP) >= tolP).length }; }); /* (each method on its own, this look: did it see the target, how far off, how many other things) */
           B.info = { per, seen: bt.sightings.map((q) => +(q.dir ? new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(picInfo.dir) / D : -1).toFixed(2) + (q.moved ? 'm' : 's')).join(' '), tracks: bt.tracks.map((k) => k.hits).join(' '), cal: bt.calibration.delayMs }; const x = pick(nowMs); if (x) { if (x.id !== prim) { prim = x.id; primHits = 0; } if (x.hits > primHits) { primHits = x.hits; B.seen++; } } else prim = null; }
           const x = pick(nowMs); return x && x.age <= 1.2 ? x : null; } };
@@ -200,7 +211,7 @@
           await new Promise((res) => requestAnimationFrame(res)); } }
       // what the wearer is shown at this moment, against where it really is
       if (LOG) { const tr = dirTo(sim.p); logT.push(+(now / 1000).toFixed(4), +tr.x.toFixed(6), +tr.y.toFixed(6), +tr.z.toFixed(6)); }
-      if (t >= 1) { const truth = dirTo(sim.p), shown = !!tgt; st.frames++;
+      if (t >= 1) { const truth = seenAs(dirTo(sim.p), heads.length - 1), shown = !!tgt; st.frames++;
         if (shown) { st.shown++; st.nowErr.push(B.k.at(now / 1000).angleTo(truth) / D); leadChecks.push({ at: now / 1000 + B.lead, dir: B.k.at(now / 1000 + B.lead).clone() }); }
         if (wasShown && !shown) st.losses++; wasShown = shown;
         while (leadChecks.length && leadChecks[0].at <= now / 1000 + 1e-9) st.leadErr.push(leadChecks.shift().dir.angleTo(truth) / D); }
@@ -209,7 +220,7 @@
     const pick = (a, q) => { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(1); };
     return { target: tid, plan, method, seed, dur: +dur.toFixed(1), falseAt: st.falseAt, looks: st.looks, seen: st.seen, right: st.right, falses: st.falses, byPx: st.byPx, names: st.names,
       shownPct: Math.round(100 * st.shown / Math.max(1, st.frames)), losses: st.losses, lookMs: pick(st.lookMs, 0.5),
-      log: LOG ? { sight: logS, truth: logT } : undefined, btCal: method === 'birdtrack' ? B.bt.calibration : undefined, rows: st.rows, motionCal: method === 'motion' && motionF.cal ? Object.assign({}, motionF.cal) : null, sightErrMed: pick(st.sightErr, 0.5), sightErr90: pick(st.sightErr, 0.9), nowErrMed: pick(st.nowErr, 0.5), nowErr90: pick(st.nowErr, 0.9), leadErrMed: pick(st.leadErr, 0.5), leadErr90: pick(st.leadErr, 0.9) };
+      log: LOG ? { sight: logS, truth: logT } : undefined, btCal: method === 'birdtrack' ? B.bt.calibration : undefined, btFix: method === 'birdtrack' && B.bt.turnFix ? B.bt.turnFix : undefined, rows: st.rows, motionCal: method === 'motion' && motionF.cal ? Object.assign({}, motionF.cal) : null, sightErrMed: pick(st.sightErr, 0.5), sightErr90: pick(st.sightErr, 0.9), nowErrMed: pick(st.nowErr, 0.5), nowErr90: pick(st.nowErr, 0.9), leadErrMed: pick(st.leadErr, 0.5), leadErr90: pick(st.leadErr, 0.9) };
   }
 
   // the shapes, side by side, close up (to look at them)

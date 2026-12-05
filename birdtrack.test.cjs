@@ -130,4 +130,25 @@ const sky = (azDeg, elDeg) => { const a = azDeg * D, e = elDeg * D; return [Math
   ok('with an outside recogniser calling it a bird: the target is named bird, seen by all three', b.last.length === 1 && b.last[0].name === 'bird' && b.last[0].methods.external > 0, b.last.length && b.last[0].name + ' ' + JSON.stringify(b.last[0].methods));
   ok('with only the outside recogniser boxes (nothing in the picture): still one target, followed within 1 degree', c.last.length === 1 && c.err < 1, c.last.length + ' targets, error ' + (c.err == null ? '-' : c.err.toFixed(2))); }
 
+// a sky with clouds that have sharp rims (the edges that show a turn that is a little off), and a dot
+function cloudy(q, dt) { const W1 = 640, H1 = 360, data = new Uint8Array(W1 * H1);
+  for (let y = 0; y < H1; y++) for (let x = 0; x < W1; x++) { const d = BT.dirFromPic((x + 0.5) / W1, (y + 0.5) / H1, q, ACROSS, H1 / W1), az = Math.atan2(d[0], -d[2]), el = Math.asin(d[1]);
+    let l = 150 + 20 * Math.sin(az * 5 + el * 3); if (Math.sin(az * 11) * Math.cos(el * 9) + 0.4 * Math.sin(az * 29 + el * 17) > 0.55) l += 60; if (dt && ang(d, dt) < 0.45) l = 40; data[y * W1 + x] = Math.max(0, Math.min(255, l)); }
+  return { width: W1, height: H1, data }; }
+// 14 (BirdTrack 0.5.0): the turn put right from the pictures. The camera turns over a textured sky with a dot crossing it, and
+// the motion sensor's turn is a little off at each reading (a wandering error up to about half a degree, as a reading stamped
+// a few milliseconds off while the head turns would be). Without the correction the sky's texture does not line up.
+{ const cam = (t) => qYaw(4 + 14 * t + 5 * Math.sin(t * 3)), dot = (t) => sky(-8 + 10 * t, 18);
+  const run = (refine) => { const bt = BT.create({ across: ACROSS, aspect: 9 / 16, delayMs: DELAY, learn: false, refine }); let hm = 0, found = 0, errs = [], raw = 0, others = 0; let s2 = 11; const rnd = () => { s2 = (s2 * 16807) % 2147483647; return s2 / 2147483647 - 0.5; }; let e = 0;
+    for (let ms = 250; ms <= 4000; ms += 250) { for (; hm <= ms; hm += 16) { e += rnd() * 0.25; e *= 0.9; const q = cam(hm / 1000), er = qYaw(e); bt.head(hm, { x: q.x * er.w + q.w * er.x, y: q.y * er.w + q.w * er.y, z: q.z * er.w, w: q.w * er.w - q.y * er.y }); }
+      const tp = (ms - DELAY) / 1000, tg = bt.frame(cloudy(cam(tp), dot(tp)), ms);
+      bt.rawSightings.forEach((r) => { raw++; if (ang(r.dir, dot(tp)) > 1.5) others++; });
+      if (tg.length) { found++; errs.push(ang(tg[0].dir, dot(ms / 1000))); } }
+    errs.sort((a, b) => a - b); return { found, med: errs.length ? +errs[errs.length >> 1].toFixed(2) : null, others, fix: bt.turnFix }; };
+  const off = run(false), on = run(true);
+  ok('with the sensor a little off: the correction is used, the sky no longer gives false sightings (fewer than a quarter of before), and the dot is still followed in most looks', on.fix.used > 0 && on.others * 4 <= Math.max(4, off.others) && on.found >= 10, 'off ' + JSON.stringify(off) + ' on ' + JSON.stringify(on)); }
+{ const bt = BT.create({ across: ACROSS, aspect: 9 / 16, delayMs: DELAY, learn: false }); let hm = 0; const cam = (t) => qYaw(4 + 14 * t);
+  for (let ms = 250; ms <= 2000; ms += 250) { for (; hm <= ms; hm += 16) bt.head(hm, cam(hm / 1000)); bt.frame(twoDots(cam((ms - DELAY) / 1000), []), ms); }
+  const f = bt.turnFix; ok('with the sensor exact, the correction stays out of the way (no correction, or under a tenth of a degree)', f.used === 0 || Math.hypot(f.across, f.up) < 0.1, JSON.stringify(f)); }
+
 console.log(bad ? bad + ' FAILED' : 'all passed'); process.exit(bad ? 1 : 0);
