@@ -26,7 +26,7 @@
 <script>
   // The tracker under test is VR Portal's own engine: from the site, or with ?engine=local from a VR-Portal folder beside
   // this one (to try a change to the engine before it is pushed).
-  document.write('<script src="' + (new URLSearchParams(location.search).get('engine') === 'local' ? '../VR-Portal/v2/vr-engine.js' : 'https://tbirdpower3000.github.io/VR-Portal/v2/vr-engine.js?v=2.99.3') + '"><\/script>');
+  document.write('<script src="' + (new URLSearchParams(location.search).get('engine') === 'local' ? '../VR-Portal/v2/vr-engine.js' : 'https://tbirdpower3000.github.io/VR-Portal/v2/vr-engine.js?v=2.99.4') + '"><\/script>');
 </script>
 <script src="flight.js"></script>
 <script src="models.js"></script>
@@ -168,7 +168,7 @@
           B.info = { per, seen: bt.sightings.map((q) => +(q.dir ? new THREE.Vector3(q.dir[0], q.dir[1], q.dir[2]).angleTo(picInfo.dir) / D : -1).toFixed(2) + (q.moved ? 'm' : 's')).join(' '), tracks: bt.tracks.map((k) => k.hits).join(' '), cal: bt.calibration.delayMs }; const x = pick(nowMs); if (x) { if (x.id !== prim) { prim = x.id; primHits = 0; } if (x.hits > primHits) { primHits = x.hits; B.seen++; } } else prim = null; }
           const x = pick(nowMs); return x && x.age <= 1.2 ? x : null; } };
     } else {
-    B = VRE.birds({ scene: new THREE.Scene(), camera: headObj, things: T, speck: finder, lead: spec.tracker.lead });
+    B = VRE.birds({ scene: new THREE.Scene(), camera: headObj, things: T, speck: finder, lead: spec.tracker.lead, birdtrackPlain: true }); /* (VR Portal 2.99.4 looks in a background thread; the simulator runs faster than real time, so it keeps the plain form, which gives the same answers) */
     B.setFollow(method === 'recogniser' ? 'any' : 'drones'); B.start();
     }
     if (LEADK && method !== 'birdtrack') B.k = KalmanLead({ q: +QS.get('leadq') || 0.05, tau: +QS.get('leadtau') || 0.8, sigmaDeg: +QS.get('leadsig') || 0.2 }); /* (?lead=kalman: the centre-and-vectors path-follower, lead.js) */
